@@ -1,0 +1,15 @@
+# Base image for Orca per-workspace toolbox environments.
+# Build with scripts/orca-vm/toolbox-base-image.sh; never run Orca while building.
+ARG BASE_IMAGE=registry.fedoraproject.org/fedora-toolbox:44
+FROM ${BASE_IMAGE}
+
+# Shared libraries the Orca (Electron) runtime needs to run headless `orca serve`,
+# plus the project toolchain (uv).
+RUN dnf install -y \
+      nss nspr atk at-spi2-atk at-spi2-core cups-libs dbus-libs cairo gtk3 pango \
+      libXcomposite libXdamage libXfixes libXrandr libxkbcommon alsa-lib \
+      git uv \
+    && dnf clean all
+
+LABEL com.github.containers.toolbox="true" \
+      org.opencontainers.image.title="orca-toolbox"

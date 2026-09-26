@@ -1,0 +1,4 @@
+{
+  "image": "localhost/orca-toolbox:44",
+  "baseImage": "registry.fedoraproject.org/fedora-toolbox:44"
+}

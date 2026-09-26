@@ -1,0 +1,7 @@
+environmentRecipes:
+  - id: toolbox
+    name: Fedora Toolbox
+    create: ./scripts/orca-vm/toolbox-create.sh
+    suspend: ./scripts/orca-vm/toolbox-suspend.sh
+    resume: ./scripts/orca-vm/toolbox-resume.sh
+    destroy: ./scripts/orca-vm/toolbox-destroy.sh
