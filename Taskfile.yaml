@@ -1,0 +1,73 @@
+version: '3'
+
+tasks:
+  # ---------------------------------------------------------------- checks
+  check:
+    desc: Local pre-push gate - autofix lint, then misc checks and tests
+    cmds:
+      - task: lint
+      - task: types
+      - task: check:misc
+      - task: test
+
+  check:ci:
+    desc: CI gate - same as `check` but non-mutating (lint only verifies)
+    cmds:
+      - task: lint:ci
+      - task: types
+      - task: check:misc
+      - task: test
+
+  check:misc:
+    desc: Project consistency checks (uv.lock matches pyproject.toml)
+    cmds:
+      - uv lock --check
+
+  # ------------------------------------------------------------------ lint
+  lint:
+    desc: Format and autofix with ruff
+    cmds:
+      - uv run ruff format
+      - uv run ruff check --fix
+
+  lint:ci:
+    desc: Verify formatting and lint with ruff, no changes
+    cmds:
+      - uv run ruff format --check
+      - uv run ruff check
+
+  types:
+    desc: Type-check with mypy
+    cmds:
+      - uv run mypy --no-incremental .
+
+  # ------------------------------------------------------------------ test
+  test:
+    desc: Run pytest (extra args after --, e.g. `task test -- -k foo`)
+    cmds:
+      # ponytail: exit 5 = "no tests collected", tolerated until the first test lands
+      - uv run pytest {{.CLI_ARGS}} || [ $? -eq 5 ]
+
+  # ------------------------------------------------------ orca local docker
+  orca:setup:
+    desc: Provision everything the "Local Docker" Orca recipe needs (idempotent)
+    cmds:
+      - task: orca:claude-token
+      - task: orca:base-image
+      - task: orca:check
+
+  orca:claude-token:
+    desc: Store a long-lived Claude token in the macOS Keychain (no-op if present, FORCE=1 to reissue)
+    interactive: true
+    cmds:
+      - ./scripts/orca-vm/claude-token-setup.sh
+
+  orca:base-image:
+    desc: Build the base Docker image (tools + repo + uv sync); rerun after Dockerfile or deps change
+    cmds:
+      - ./scripts/orca-vm/docker-base-snapshot.sh >/dev/null
+
+  orca:check:
+    desc: End-to-end self-test of the docker recipe (create + destroy)
+    cmds:
+      - orca vm recipe doctor docker --repo-path "{{.ROOT_DIR}}" --provision --json | jq -e '.ok' >/dev/null

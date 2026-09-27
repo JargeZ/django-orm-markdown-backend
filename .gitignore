@@ -1,3 +1,5 @@
 .venv/
 __pycache__/
 *.pyc
+# orca per-workspace env SSH key
+scripts/orca-vm/.ssh/

@@ -5,3 +5,7 @@ environmentRecipes:
     suspend: ./scripts/orca-vm/toolbox-suspend.sh
     resume: ./scripts/orca-vm/toolbox-resume.sh
     destroy: ./scripts/orca-vm/toolbox-destroy.sh
+  - id: docker
+    name: Local Docker
+    create: ./scripts/orca-vm/docker-create.sh
+    destroy: ./scripts/orca-vm/docker-destroy.sh
