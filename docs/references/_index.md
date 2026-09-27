@@ -23,4 +23,11 @@
 
 ## Список
 
-_Пока пусто._
+- [`orm-backends/_index.md`](orm-backends/_index.md) — сравнительное исследование двух
+  сторонних ORM-бэкендов Django (инфраструктура, структура бэкенда, частичная поддержка ORM,
+  тест-кейсы, минимальная реализация, асинхронность, кеширование), с прямыми ответами на
+  вопросы исследования и ссылками на разборы каждого проекта:
+  - [`orm-backends/django-mongodb-backend.md`](orm-backends/django-mongodb-backend.md) —
+    устройство ORM-бэкенда MongoDB для Django.
+  - [`orm-backends/django-async-backend.md`](orm-backends/django-async-backend.md) —
+    экспериментальный async-бэкенд PostgreSQL для Django.
