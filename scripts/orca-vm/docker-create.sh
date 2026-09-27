@@ -14,7 +14,7 @@ export CLAUDE_CODE_OAUTH_TOKEN
 repo_ref="${ORCA_REPO_REF:-$(state_value repoRef)}"
 project_root="${ORCA_PROJECT_ROOT:-$(state_value projectRoot)}"
 GH_TOKEN="$(github_token)"
-[ -n "$GH_TOKEN" ] || { echo "No GitHub token: set GH_TOKEN or run 'gh auth login'" >&2; exit 1; }
+[ -n "$GH_TOKEN" ] || { echo "No GitHub token: run scripts/orca-vm/gh-token-setup.sh" >&2; exit 1; }
 export GH_TOKEN repo_ref project_root
 
 key="$here/.ssh/id_ed25519"
@@ -43,15 +43,20 @@ mkdir -p "$HOME/.ssh" && touch "$known_hosts"
 ssh-keygen -R "[127.0.0.1]:$port" -f "$known_hosts" >/dev/null 2>&1 || true
 echo "[127.0.0.1]:$port $host_key" >> "$known_hosts"
 
-# Token lives only in this container (never in the image): pam_env exports it to every SSH session.
-docker exec -e CLAUDE_CODE_OAUTH_TOKEN "$name" sh -c 'printf "CLAUDE_CODE_OAUTH_TOKEN=%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" >> /etc/environment'
+# Tokens live only in this container (never in the image): pam_env exports them to every SSH session.
+docker exec -e CLAUDE_CODE_OAUTH_TOKEN -e GH_TOKEN "$name" sh -c \
+  'printf "CLAUDE_CODE_OAUTH_TOKEN=%s\nGH_TOKEN=%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "$GH_TOKEN" >> /etc/environment'
+for k in user.name user.email; do
+  v="$(git config --global "$k" || true)"
+  [ -z "$v" ] || docker exec -u dev "$name" git config --global "$k" "$v"
+done
 
 ssh_opts=(-i "$key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
 for _ in $(seq 50); do
   ssh "${ssh_opts[@]}" dev@127.0.0.1 true 2>/dev/null && break
   sleep 0.2
 done
-ssh "${ssh_opts[@]}" dev@127.0.0.1 'claude --version && test -n "$CLAUDE_CODE_OAUTH_TOKEN"' >&2
+ssh "${ssh_opts[@]}" dev@127.0.0.1 'claude --version && test -n "$CLAUDE_CODE_OAUTH_TOKEN" && gh auth status' >&2
 
 docker exec -i -u dev -e GH_TOKEN -e repo_ref -e project_root "$name" bash -s <<<"$remote_sync_script" >&2
 

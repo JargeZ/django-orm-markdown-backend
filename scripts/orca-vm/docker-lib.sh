@@ -21,23 +21,22 @@ claude_token() {
   security find-generic-password -s "$claude_token_keychain_service" -w 2>/dev/null || true
 }
 
+# Fine-grained token scoped to this repo only; never the host's broad `gh auth token`.
+github_token_keychain_service="django-orm-markdown-orca-gh-token"
+
 github_token() {
-  printf '%s' "${GH_TOKEN:-${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}}"
+  if [ -n "${GH_TOKEN:-}" ]; then
+    printf '%s' "$GH_TOKEN"
+    return
+  fi
+  security find-generic-password -s "$github_token_keychain_service" -w 2>/dev/null || true
 }
 
-# Runs inside the container (stdin of `bash -s`): clones/fetches with the token
-# via GIT_ASKPASS, never in the URL, then syncs deps into /opt/venv.
+# Runs inside the container (stdin of `bash -s`): git authenticates through the
+# image's gh credential helper with GH_TOKEN, then syncs deps into /opt/venv.
 # shellcheck disable=SC2016
 remote_sync_script='set -euo pipefail
 export GIT_TERMINAL_PROMPT=0
-askpass="$(mktemp)"
-trap "rm -f \"$askpass\"" EXIT
-cat > "$askpass" <<"ASKPASS"
-#!/bin/sh
-case "$1" in Username*) echo x-access-token ;; *) printf "%s\n" "$GH_TOKEN" ;; esac
-ASKPASS
-chmod +x "$askpass"
-export GIT_ASKPASS="$askpass"
 if [ ! -d "$project_root/.git" ]; then
   git clone --branch "$repo_ref" "$repo_url" "$project_root"
 fi

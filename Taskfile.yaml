@@ -53,6 +53,7 @@ tasks:
     desc: Provision everything the "Local Docker" Orca recipe needs (idempotent)
     cmds:
       - task: orca:claude-token
+      - task: orca:gh-token
       - task: orca:base-image
       - task: orca:check
 
@@ -61,6 +62,12 @@ tasks:
     interactive: true
     cmds:
       - ./scripts/orca-vm/claude-token-setup.sh
+
+  orca:gh-token:
+    desc: Store a fine-grained GitHub token (this repo only) in the macOS Keychain (no-op if present, FORCE=1 to replace)
+    interactive: true
+    cmds:
+      - ./scripts/orca-vm/gh-token-setup.sh
 
   orca:base-image:
     desc: Build the base Docker image (tools + repo + uv sync); rerun after Dockerfile or deps change

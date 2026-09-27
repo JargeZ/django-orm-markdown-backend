@@ -10,7 +10,7 @@ repo_url="${ORCA_REPO_URL:-$(state_value repoUrl)}"
 repo_ref="${ORCA_REPO_REF:-$(state_value repoRef)}"
 project_root="${ORCA_PROJECT_ROOT:-$(state_value projectRoot)}"
 GH_TOKEN="$(github_token)"
-[ -n "$GH_TOKEN" ] || { echo "No GitHub token: set GH_TOKEN or run 'gh auth login'" >&2; exit 1; }
+[ -n "$GH_TOKEN" ] || { echo "No GitHub token: run scripts/orca-vm/gh-token-setup.sh" >&2; exit 1; }
 export GH_TOKEN repo_url repo_ref project_root
 
 build="${base_image##*/}-build"  # container names reject the registry prefix
