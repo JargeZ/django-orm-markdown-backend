@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 # orca per-workspace env SSH key
 scripts/orca-vm/.ssh/
+# generated output of docs/references/md-libs/examples/*_roundtrip.py
+docs/references/md-libs/examples/sample.*.out.md
