@@ -16,6 +16,6 @@ dev = [
 
 [tool.mypy]
 # Standalone PEP 723 scripts (research examples/benchmarks) with their own
-# inline deps (mistletoe, marko, ...) that are not part of this project's
-# dependency set.
-exclude = ["^docs/references/md-libs/"]
+# inline deps (mistletoe, marko, GitPython, dulwich, ...) that are not part
+# of this project's dependency set.
+exclude = ["^docs/references/md-libs/", "^docs/references/git-and-filesystem/"]

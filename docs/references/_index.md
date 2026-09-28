@@ -34,3 +34,14 @@
     устройство ORM-бэкенда MongoDB для Django.
   - [`orm-backends/django-async-backend.md`](orm-backends/django-async-backend.md) —
     экспериментальный async-бэкенд PostgreSQL для Django.
+- [`git-and-filesystem/_index.md`](git-and-filesystem/_index.md) — доступ к git-репозиторию
+  (shallow-чекаут, commit+push, поиск, транспорт `ssh`/`https`/локальный путь) через dulwich и
+  GitPython, и отдельно — [iwe](https://github.com/iwe-org/iwe) как кандидат в основной слой
+  работы со структурой markdown (граф заголовков, схемы документов, конфликт с конвенцией
+  «заголовок = поле записи»):
+  - [`git-and-filesystem/dulwich.md`](git-and-filesystem/dulwich.md) — чистая Python-реализация
+    git-протокола.
+  - [`git-and-filesystem/gitpython.md`](git-and-filesystem/gitpython.md) — обёртка над системным
+    бинарём `git`.
+  - [`git-and-filesystem/iwe.md`](git-and-filesystem/iwe.md) — граф знаний над markdown,
+    frontmatter, wiki-ссылки, headless CLI и границы безопасной интеграции.
