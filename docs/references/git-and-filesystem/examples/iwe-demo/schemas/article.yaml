@@ -1,0 +1,18 @@
+$schema: https://document-schema.org/draft/2026-06/schema
+frontmatter:
+  type: object
+  required: [type, slug]
+  properties:
+    type: { const: article }
+sections:
+  - header: { pattern: ".+" }
+    maxContains: 1
+    sections:
+      - header: { const: title }
+        maxContains: 1
+      - header: { const: description }
+        maxContains: 1
+      - header: { const: extra_data }
+        maxContains: 1
+    additionalSections: false
+additionalSections: false
