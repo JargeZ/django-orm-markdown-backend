@@ -9,16 +9,78 @@ ordinary models.
 
 ## Status
 
-Early design stage. Specifications live in [`docs/`](docs/) and are written in Russian.
+Working prototype. The full Django test gate (`task test`) passes. It covers CRUD, lookups,
+relations, aggregates, subqueries, transactions, constraints, migrations and the demo admin.
+The specification lives in [`docs/spec/`](docs/spec/_index.md), written in Russian.
 
-## Design goals
+## How it works
 
-- **Git is the source of truth.** Every record is a Markdown file that you can diff, review
-  and edit by hand.
-- **Read-mostly.** Reads are served from model-level and in-memory caches. Heavy write loads
-  are not supported.
-- **Performance matters, but it is not the main goal.** Caching comes before any other
-  optimization.
+- `NAME` is a local path or URL of a git repository. The backend clones it with
+  [dulwich](https://www.dulwich.io/) into a cache directory, commits every write transaction
+  and pushes it.
+- Files are read and written through the [iwe](https://github.com/iwe-org/iwe) CLI in its
+  JSON mode. iwe also validates every write against a schema generated from the model.
+- Django queries are evaluated in Python with SQL semantics (three-valued logic, joins,
+  grouping, subqueries). Simple conditions are passed to iwe as a filter first.
+
+A row of `blog.Post` is the file `blog_post/1.md`:
+
+````markdown
+---
+title: Hello, Markdown backend
+status: published
+published_at: 2026-11-25T10:41:54+00:00
+rating: '4.5'
+---
+
+# Field author
+
+[[blog_author/1]]
+
+# Field meta
+
+``` json
+{
+  "reading_minutes": 3
+}
+```
+
+# Field body
+
+## Why files
+
+Every row of this blog is a Markdown file in a git repository.
+````
+
+Scalar columns go to the frontmatter. `TextField`, `MarkdownField`, `JSONField`, `YAMLField`
+and `BinaryField` values go to `# Field <name>` sections. A foreign key to a model of the same
+database is a wiki link.
+
+## Usage
+
+```python
+DATABASES = {
+    "default": {...},
+    "content": {
+        "ENGINE": "django_markdown_backend",
+        "NAME": "https://x-access-token:TOKEN@github.com/org/content.git",
+        "OPTIONS": {
+            "BRANCH": "main",
+            "CACHE_DIR": "/var/cache/content",  # default: <tmp>/django-markdown-backend
+            "FETCH_INTERVAL": 600,  # reads fetch at most every 10 minutes; writes always fetch
+            "AUTHOR": "Site Bot <bot@example.com>",
+        },
+    },
+}
+```
+
+Route your content apps to the alias with a database router. Then use:
+
+- `django_markdown_backend.fields.MarkdownField` and `YAMLField`;
+- `django_markdown_backend.fetch(using="content")` (or `manage.py markdown_fetch`) to fetch
+  the remote branch right away;
+- `manage.py markdown_validate --database content` to check every document against its
+  schema, for example in the CI of the content repository.
 
 ## Development
 
@@ -26,7 +88,8 @@ Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and [Task](https://taskf
 
 ```sh
 uv sync
-task check   # lint, types, lock check, tests
+task test       # ruff, strict mypy, pytest (installs the pinned iwe into .tools/)
+task run:demo   # demo project at http://127.0.0.1:8000/admin/ (admin / admin)
 ```
 
 ## Documentation

@@ -32,4 +32,15 @@
 
 ## Список
 
-_Пока пусто._
+| Файл | Область |
+|------|---------|
+| [`02-connection.md`](02-connection.md) | `DATABASES`, OPTIONS, iwe, программный fetch |
+| [`03-git.md`](03-git.md) | клонирование, коммиты, push, fetch, конфликты |
+| [`04-format.md`](04-format.md) | фронтматтер, секции тела, правки человека |
+| [`05-iwe.md`](05-iwe.md) | команды и ошибки iwe, конфиг |
+| [`06-queries.md`](06-queries.md) | lookup'ы, NULL, связи, агрегаты, подзапросы, предварительный отбор |
+| [`07-writes.md`](07-writes.md) | вставка, обновление, удаление, ограничения |
+| [`08-transactions.md`](08-transactions.md) | `atomic`, точки сохранения, `on_commit` |
+| [`09-schemas.md`](09-schemas.md) | схемы iwe и валидация |
+| [`10-migrations.md`](10-migrations.md) | операции миграций, `flush` |
+| [`11-testing.md`](11-testing.md) | гейт `task test`, демо-проект |

@@ -11,8 +11,10 @@
   | Операция | Команда |
   |---|---|
   | чтение строк таблицы | `iwe find -f json -l 0 --filter F --project P` |
-  | вставка | `iwe create KEY --content - --strict` |
-  | перезапись | `iwe update -k KEY -c - --strict` |
+  | вставка | `iwe create KEY --content -` |
+  | перезапись | `iwe update -k KEY -c -` |
+  | проверка записанного оператором | `iwe schema validate -f json --filter '$key: {$in: [...]}'` |
+  | смена pk, перенос таблицы | `iwe rename OLD NEW -f keys` |
   | удаление | `iwe delete --filter F -f keys` |
   | проверка хранилища | `iwe schema validate -f json` |
 
@@ -26,7 +28,7 @@
 
   | Ситуация | Исключение |
   |---|---|
-  | нарушение схемы при `--strict` (код 2, `--strict blocked the write`) | `DataError` с текстом нарушений |
+  | нарушения схемы в отчёте `schema validate` | `DataError` со строками `<key> › <путь>: <сообщение>` |
   | документ уже существует / не найден | `IntegrityError` / `DatabaseError` |
   | иной ненулевой код, невалидный JSON | `DatabaseError` с командой (без секретов) и stderr |
   | бинарник не найден, таймаут `TIMEOUT` | `ImproperlyConfigured` / `OperationalError` |

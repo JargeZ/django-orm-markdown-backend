@@ -8,7 +8,8 @@
 
 - <a id="tst-001"></a>**TST-001.** `task test` запускает весь гейт: `ruff format --check`,
   `ruff check`, `mypy` в строгом режиме (`strict = true`, плагин django-stubs) по пакету, тестам и
-  демо-проекту, затем `pytest`. `task test -- -k expr` передаёт аргументы в pytest.
+  демо-проекту, затем `pytest -n auto` (pytest-xdist: у каждого процесса своя тестовая БД,
+  [TST-003](#tst-003)). `task test -- -k expr` передаёт аргументы в pytest.
 - <a id="tst-002"></a>**TST-002.** Тесты работают с настоящими git-репозиториями (временные
   bare-репозитории) и настоящим бинарником iwe; git и iwe не подменяются моками.
 - <a id="tst-003"></a>**TST-003.** Тестовая БД: `DatabaseCreation` создаёт для алиаса временный
