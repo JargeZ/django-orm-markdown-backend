@@ -3,23 +3,25 @@ version: '3'
 includes:
   orca: ./.orca-vm/Taskfile.yaml
 
+env:
+  # The backend finds iwe through this variable (see docs/spec/02-connection.md).
+  DJANGO_MARKDOWN_IWE: '{{.ROOT_DIR}}/.tools/bin/iwe'
+
 tasks:
   # ---------------------------------------------------------------- checks
   check:
-    desc: Local pre-push gate - autofix lint, then misc checks and tests
+    desc: Local pre-push gate - autofix lint, then types, misc checks and tests
     cmds:
       - task: lint
       - task: types
       - task: check:misc
-      - task: test
+      - task: pytest
 
   check:ci:
     desc: CI gate - same as `check` but non-mutating (lint only verifies)
     cmds:
-      - task: lint:ci
-      - task: types
-      - task: check:misc
       - task: test
+      - task: check:misc
 
   check:misc:
     desc: Project consistency checks (uv.lock matches pyproject.toml)
@@ -40,13 +42,37 @@ tasks:
       - uv run ruff check
 
   types:
-    desc: Type-check with mypy
+    desc: Type-check with mypy in strict mode (package, tests, demo)
     cmds:
-      - uv run mypy --no-incremental .
+      - uv run mypy --no-incremental
 
   # ------------------------------------------------------------------ test
   test:
-    desc: Run pytest (extra args after --, e.g. `task test -- -k foo`)
+    desc: Full test gate - ruff (verify), strict mypy, pytest (extra args after --)
     cmds:
-      # ponytail: exit 5 = "no tests collected", tolerated until the first test lands
-      - uv run pytest {{.CLI_ARGS}} || [ $? -eq 5 ]
+      - task: lint:ci
+      - task: types
+      - task: pytest
+
+  pytest:
+    desc: Run pytest only (extra args after --, e.g. `task pytest -- -k foo`)
+    deps: [iwe:install]
+    cmds:
+      - uv run pytest {{.CLI_ARGS}}
+
+  # ------------------------------------------------------------------ tools
+  iwe:install:
+    desc: Install the pinned iwe binary into .tools/
+    cmds:
+      - ./scripts/install-iwe.sh
+    status:
+      - test -x .tools/bin/iwe
+      - .tools/bin/iwe --version | grep -q "0.36.0"
+
+  # ------------------------------------------------------------------ demo
+  run:demo:
+    desc: Bootstrap and run the demo project (admin at http://127.0.0.1:8000/admin, admin/admin)
+    deps: [iwe:install]
+    cmds:
+      - uv run python demo/manage.py bootstrap_demo
+      - uv run python demo/manage.py runserver {{.CLI_ARGS | default "127.0.0.1:8000"}}

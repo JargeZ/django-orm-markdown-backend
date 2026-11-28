@@ -1,0 +1,714 @@
+"""Compilation of resolved Django expressions into Python evaluators.
+
+An evaluator is a callable ``(Scope) -> value``. Predicates return ``True``, ``False`` or
+``None`` (SQL UNKNOWN). Handlers are registered per expression class and found through the
+class MRO, so subclasses (``IntegerFieldExact``, ``RelatedIn``, ...) reuse their base handler.
+See docs/spec/06-queries.md.
+"""
+
+from __future__ import annotations
+
+import datetime
+import decimal
+import operator
+import re
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeVar
+
+from django.db import DataError, NotSupportedError
+from django.db.models import lookups
+from django.db.models.expressions import (
+    Case,
+    Col,
+    ColPairs,
+    CombinedExpression,
+    DatabaseDefault,
+    Exists,
+    ExpressionList,
+    ExpressionWrapper,
+    JSONNull,
+    NegatedExpression,
+    OrderBy,
+    RawSQL,
+    Ref,
+    ResolvedOuterRef,
+    Star,
+    Subquery,
+    Value,
+    When,
+    Window,
+)
+from django.db.models.fields import json as json_fields
+from django.db.models.sql.compiler import PositionRef
+from django.db.models.sql.query import Query
+from django.db.models.sql.where import AND, OR, XOR, ExtraWhere, NothingNode, WhereNode
+
+from django_markdown_backend.engine.values import (
+    MISSING,
+    Truth,
+    and3,
+    as_text,
+    compare3,
+    equal3,
+    hashable,
+    is_null,
+    not3,
+    null_to_none,
+    or3,
+    truth,
+    xor3,
+)
+
+if TYPE_CHECKING:
+    from django_markdown_backend.compiler import SQLCompiler
+    from django_markdown_backend.engine.scope import Scope
+
+Evaluator = Callable[["Scope"], Any]
+Handler = Callable[["ExpressionCompiler", Any], Evaluator]
+H = TypeVar("H", bound=Handler)
+
+_HANDLERS: dict[type, Handler] = {}
+
+
+def handles(*classes: type) -> Callable[[H], H]:
+    def register(handler: H) -> H:
+        for cls in classes:
+            _HANDLERS[cls] = handler
+        return handler
+
+    return register
+
+
+def constant(value: Any) -> Evaluator:
+    return lambda scope: value
+
+
+class ExpressionCompiler:
+    """Turns expressions of one query into evaluators."""
+
+    def __init__(self, compiler: SQLCompiler) -> None:
+        self.compiler = compiler
+        self.connection = compiler.connection
+
+    def compile(self, expression: Any) -> Evaluator:
+        if expression is None:
+            return constant(None)
+        for cls in type(expression).__mro__:
+            handler = _HANDLERS.get(cls)
+            if handler is not None:
+                return handler(self, expression)
+        raise NotSupportedError(
+            f"{type(expression).__name__} expressions are not supported by the markdown backend."
+        )
+
+    def predicate(self, expression: Any) -> Evaluator:
+        evaluate = self.compile(expression)
+        return lambda scope: truth(evaluate(scope))
+
+    def prepare(self, field: Any, value: Any) -> Any:
+        """Prepare a literal like ``Value.as_sql`` does."""
+        if field is None or value is None:
+            return value
+        return field.get_db_prep_value(value, connection=self.connection)
+
+
+# ---------------------------------------------------------------------- basics
+
+
+@handles(Col)
+def _col(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    alias: str = expression.alias or expression.target.model._meta.db_table
+    column: str = expression.target.column
+    return lambda scope: scope.column(alias, column)
+
+
+@handles(Value)
+def _value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    value = expression.value
+    output_field = expression._output_field_or_none
+    if output_field is not None and value is not None:
+        if getattr(expression, "for_save", False):
+            value = output_field.get_db_prep_save(value, connection=ec.connection)
+        else:
+            value = output_field.get_db_prep_value(value, connection=ec.connection)
+    return constant(value)
+
+
+@handles(JSONNull)
+def _json_null(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    return constant(None)
+
+
+@handles(Star)
+def _star(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    return constant(1)
+
+
+@handles(Ref)
+def _ref(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    source = ec.compile(expression.source)
+    names: list[str] = []
+    if isinstance(expression, PositionRef):
+        names.append(f"#{expression.ordinal}")
+    if expression.refs:
+        names.append(expression.refs)
+
+    def evaluate(scope: Scope) -> Any:
+        for name in names:
+            found, value = scope.name(name)
+            if found:
+                return value
+        return source(scope)
+
+    return evaluate
+
+
+@handles(ExpressionWrapper)
+def _wrapper(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    return ec.compile(expression.expression)
+
+
+@handles(NegatedExpression)
+def _negated(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    inner = ec.compile(expression.expression)
+    return lambda scope: not3(truth(inner(scope)))
+
+
+@handles(DatabaseDefault)
+def _database_default(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    return ec.compile(expression.expression)
+
+
+@handles(OrderBy)
+def _order_by(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    return ec.compile(expression.expression)
+
+
+@handles(ExpressionList)
+def _expression_list(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    parts = [ec.compile(e) for e in expression.get_source_expressions()]
+    return lambda scope: tuple(part(scope) for part in parts)
+
+
+@handles(RawSQL, ExtraWhere)
+def _raw(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    raise NotSupportedError("Raw SQL (RawSQL, extra()) is not supported by the markdown backend.")
+
+
+@handles(Window)
+def _window(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    raise NotSupportedError("Window functions are not supported by the markdown backend.")
+
+
+@handles(ColPairs)
+def _col_pairs(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    raise NotSupportedError("Composite primary keys are not supported by the markdown backend.")
+
+
+@handles(ResolvedOuterRef)
+def _outer_ref(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    raise NotSupportedError(f"Unresolved outer reference {expression.name!r}.")
+
+
+# ---------------------------------------------------------------------- WHERE
+
+
+@handles(WhereNode)
+def _where(ec: ExpressionCompiler, node: Any) -> Evaluator:
+    children = [ec.predicate(child) for child in node.children]
+    combine = {AND: and3, OR: or3, XOR: xor3}[node.connector]
+    negated = node.negated
+
+    def evaluate(scope: Scope) -> Truth:
+        result: Truth = combine(child(scope) for child in children) if children else True
+        return not3(result) if negated else result
+
+    return evaluate
+
+
+@handles(NothingNode)
+def _nothing(ec: ExpressionCompiler, node: Any) -> Evaluator:
+    return constant(False)
+
+
+# ---------------------------------------------------------------------- CASE
+
+
+@handles(When)
+def _when(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    return ec.compile(expression.result)
+
+
+@handles(Case)
+def _case(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    branches = [(ec.predicate(w.condition), ec.compile(w.result)) for w in expression.cases]
+    default = ec.compile(expression.default)
+
+    def evaluate(scope: Scope) -> Any:
+        for condition, result in branches:
+            if condition(scope) is True:
+                return result(scope)
+        return default(scope)
+
+    return evaluate
+
+
+# ---------------------------------------------------------------------- arithmetic
+
+
+def _div(a: Any, b: Any) -> Any:
+    if b == 0:
+        raise DataError("division by zero")
+    if isinstance(a, int) and isinstance(b, int) and not isinstance(a | b, bool):
+        quotient = abs(a) // abs(b)
+        return quotient if (a >= 0) == (b >= 0) else -quotient
+    return a / b
+
+
+def _mod(a: Any, b: Any) -> Any:
+    if b == 0:
+        raise DataError("division by zero")
+    if isinstance(a, int) and isinstance(b, int):
+        remainder = abs(a) % abs(b)
+        return remainder if a >= 0 else -remainder
+    if isinstance(a, decimal.Decimal) or isinstance(b, decimal.Decimal):
+        return decimal.Decimal(a) % decimal.Decimal(b)
+    import math
+
+    return math.fmod(a, b)
+
+
+def _add(a: Any, b: Any) -> Any:
+    if isinstance(a, datetime.time) and isinstance(b, datetime.timedelta):
+        base = datetime.datetime.combine(datetime.date(2000, 1, 1), a)
+        return (base + b).time()
+    if isinstance(b, datetime.time) and isinstance(a, datetime.timedelta):
+        return _add(b, a)
+    return a + b
+
+
+def _sub(a: Any, b: Any) -> Any:
+    if isinstance(a, datetime.time) and isinstance(b, datetime.timedelta):
+        base = datetime.datetime.combine(datetime.date(2000, 1, 1), a)
+        return (base - b).time()
+    if isinstance(a, datetime.time) and isinstance(b, datetime.time):
+        day = datetime.date(2000, 1, 1)
+        return datetime.datetime.combine(day, a) - datetime.datetime.combine(day, b)
+    if isinstance(a, datetime.datetime) and type(b) is datetime.date:
+        b = datetime.datetime.combine(b, datetime.time())
+    return a - b
+
+
+_CONNECTORS: dict[str, Callable[[Any, Any], Any]] = {
+    "+": _add,
+    "-": _sub,
+    "*": operator.mul,
+    "/": _div,
+    "^": operator.pow,
+    "%%": _mod,
+    "%": _mod,
+    "&": operator.and_,
+    "|": operator.or_,
+    "<<": operator.lshift,
+    ">>": operator.rshift,
+    "#": operator.xor,
+}
+
+
+def _numeric_pair(a: Any, b: Any) -> tuple[Any, Any]:
+    if isinstance(a, decimal.Decimal) and isinstance(b, float):
+        return a, decimal.Decimal(repr(b))
+    if isinstance(a, float) and isinstance(b, decimal.Decimal):
+        return decimal.Decimal(repr(a)), b
+    return a, b
+
+
+@handles(CombinedExpression)
+def _combined(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    lhs = ec.compile(expression.lhs)
+    rhs = ec.compile(expression.rhs)
+    try:
+        apply = _CONNECTORS[expression.connector]
+    except KeyError:
+        raise NotSupportedError(f"Operator {expression.connector!r} is not supported.") from None
+
+    def evaluate(scope: Scope) -> Any:
+        a, b = lhs(scope), rhs(scope)
+        if is_null(a) or is_null(b):
+            return None
+        a, b = _numeric_pair(a, b)
+        try:
+            return apply(a, b)
+        except (TypeError, OverflowError, decimal.InvalidOperation) as exc:
+            raise DataError(f"Cannot compute {a!r} {expression.connector} {b!r}: {exc}") from exc
+
+    return evaluate
+
+
+# ---------------------------------------------------------------------- subqueries
+
+
+def _subquery_rows(
+    ec: ExpressionCompiler, query: Query
+) -> Callable[[Scope], list[tuple[Any, ...]]]:
+    """Rows of a subquery; computed once when the subquery is not correlated (QRY-012)."""
+    from django_markdown_backend.engine.plan import is_correlated
+
+    elide_empty: bool = getattr(ec.compiler, "elide_empty", True)
+    compiler: Any = query.get_compiler(connection=ec.connection, elide_empty=elide_empty)
+    correlated = is_correlated(query)
+    cache: dict[int, list[tuple[Any, ...]]] = {}
+
+    def rows(scope: Scope) -> list[tuple[Any, ...]]:
+        if not correlated:
+            key = id(scope.context)
+            if key not in cache:
+                cache.clear()
+                cache[key] = list(compiler.evaluate(scope.context, outer=None))
+            return cache[key]
+        result: list[tuple[Any, ...]] = compiler.evaluate(scope.context, outer=scope)
+        return result
+
+    return rows
+
+
+@handles(Query)
+def _query(ec: ExpressionCompiler, query: Any) -> Evaluator:
+    rows = _subquery_rows(ec, query)
+    return lambda scope: [row[0] for row in rows(scope)]
+
+
+@handles(Subquery)
+def _subquery(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    rows = _subquery_rows(ec, expression.query)
+
+    def evaluate(scope: Scope) -> Any:
+        result = rows(scope)
+        return result[0][0] if result else None
+
+    return evaluate
+
+
+@handles(Exists)
+def _exists(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    rows = _subquery_rows(ec, expression.query)
+    negated = getattr(expression, "negated", False)
+    return lambda scope: bool(rows(scope)) != negated
+
+
+# ---------------------------------------------------------------------- lookups
+
+
+def _rhs_evaluator(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    """The right-hand side of a lookup, prepared like ``Lookup.process_rhs`` does."""
+    rhs = lookup.rhs
+    if hasattr(rhs, "resolve_expression"):
+        return ec.compile(rhs)
+    if getattr(lookup, "get_db_prep_lookup_value_is_iterable", False):
+        values = list(rhs)
+        if any(hasattr(v, "resolve_expression") for v in values):
+            parts = [ec.compile(v) for v in values]
+            return lambda scope: [part(scope) for part in parts]
+        _sql, params = lookup.get_db_prep_lookup(values, ec.connection)
+        return constant(list(params))
+    if rhs is None:
+        return constant(None)
+    _sql, params = lookup.get_db_prep_lookup(rhs, ec.connection)
+    return constant(params[0] if params else None)
+
+
+def _casefold(value: Any) -> str | None:
+    text = as_text(value)
+    return None if text is None else text.casefold()
+
+
+def _pattern(
+    test: Callable[[str, str], bool], fold: bool, uuid_text: bool = False
+) -> Callable[[Any, Any], Truth]:
+    def apply(lhs: Any, rhs: Any) -> Truth:
+        if is_null(lhs) or is_null(rhs):
+            return None
+        left = lhs.hex if uuid_text and hasattr(lhs, "hex") else as_text(lhs)
+        right = as_text(rhs)
+        assert left is not None and right is not None
+        if uuid_text:
+            right = right.replace("-", "")
+        if fold:
+            left, right = left.casefold(), right.casefold()
+        return test(left, right)
+
+    return apply
+
+
+def _in(lhs: Any, rhs: Any) -> Truth:
+    if is_null(lhs):
+        return None
+    values = [v for v in (rhs or []) if not is_null(v)]
+    if not values:
+        return False
+    return any(equal3(lhs, v) for v in values)
+
+
+def _range(lhs: Any, rhs: Any) -> Truth:
+    low, high = rhs
+    return and3([compare3(lhs, low, operator.ge), compare3(lhs, high, operator.le)])
+
+
+def _regex(flags: int) -> Callable[[Any, Any], Truth]:
+    def apply(lhs: Any, rhs: Any) -> Truth:
+        if is_null(lhs) or is_null(rhs):
+            return None
+        text, pattern = as_text(lhs), as_text(rhs)
+        assert text is not None and pattern is not None
+        try:
+            return re.search(pattern, text, flags) is not None
+        except re.error as exc:
+            raise DataError(f"Invalid regular expression {pattern!r}: {exc}") from exc
+
+    return apply
+
+
+_LOOKUP_OPERATORS: dict[str, Callable[[Any, Any], Truth]] = {
+    "exact": equal3,
+    "iexact": lambda a, b: equal3(_casefold(a), _casefold(b)),
+    "gt": lambda a, b: compare3(a, b, operator.gt),
+    "gte": lambda a, b: compare3(a, b, operator.ge),
+    "lt": lambda a, b: compare3(a, b, operator.lt),
+    "lte": lambda a, b: compare3(a, b, operator.le),
+    "in": _in,
+    "range": _range,
+    "contains": _pattern(lambda s, p: p in s, fold=False),
+    "icontains": _pattern(lambda s, p: p in s, fold=True),
+    "startswith": _pattern(str.startswith, fold=False),
+    "istartswith": _pattern(str.startswith, fold=True),
+    "endswith": _pattern(str.endswith, fold=False),
+    "iendswith": _pattern(str.endswith, fold=True),
+    "regex": _regex(0),
+    "iregex": _regex(re.IGNORECASE),
+}
+
+
+@handles(lookups.Lookup)
+def _lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    name: str = lookup.lookup_name or ""
+    if isinstance(lookup.lhs, ColPairs) or type(lookup.lhs).__name__ == "MultiColSource":
+        raise NotSupportedError("Lookups on composite fields are not supported.")
+    apply = _LOOKUP_OPERATORS.get(name)
+    if apply is None:
+        raise NotSupportedError(
+            f"The {name!r} lookup ({type(lookup).__name__}) is not supported by the markdown "
+            "backend."
+        )
+    if isinstance(lookup, lookups.UUIDTextMixin):
+        fold = name.startswith("i")
+        tests: dict[str, Callable[[str, str], bool]] = {
+            "exact": operator.eq,
+            "contains": operator.contains,
+            "startswith": str.startswith,
+            "endswith": str.endswith,
+        }
+        apply = _pattern(tests[name.removeprefix("i")], fold=fold, uuid_text=True)
+    lhs = ec.compile(lookup.lhs)
+    rhs = _rhs_evaluator(ec, lookup)
+    return lambda scope: apply(lhs(scope), rhs(scope))
+
+
+@handles(lookups.In)
+def _in_lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    if type(lookup.lhs).__name__ == "MultiColSource":
+        raise NotSupportedError("Lookups on composite fields are not supported.")
+    lhs = ec.compile(lookup.lhs)
+    rhs = _rhs_evaluator(ec, lookup)
+    memo: list[Any] = [None, None]  # [values object, membership set or None]
+
+    def evaluate(scope: Scope) -> Truth:
+        left = lhs(scope)
+        values = rhs(scope)
+        if is_null(left):
+            return None
+        if memo[0] is not values:
+            try:
+                memo[1] = {hashable(v) for v in values if not is_null(v)}
+            except TypeError:
+                memo[1] = None
+            memo[0] = values
+        members = memo[1]
+        if members is not None:
+            try:
+                return hashable(left) in members
+            except TypeError:
+                pass
+        return _in(left, values)
+
+    return evaluate
+
+
+@handles(lookups.IsNull)
+def _isnull(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    lhs = ec.compile(lookup.lhs)
+    wanted = bool(lookup.rhs)
+    return lambda scope: is_null(lhs(scope)) == wanted
+
+
+# ---------------------------------------------------------------------- JSON
+
+
+def _key_path(transform: Any) -> tuple[Any, list[str]]:
+    keys: list[str] = []
+    current = transform
+    while isinstance(current, json_fields.KeyTransform):
+        keys.insert(0, current.key_name)
+        current = current.lhs
+    return current, keys
+
+
+def _json_get(value: Any, keys: list[str]) -> Any:
+    current = value
+    for key in keys:
+        if isinstance(current, dict):
+            current = current.get(key, MISSING)
+        elif isinstance(current, list):
+            try:
+                index = int(key)
+            except ValueError:
+                return MISSING
+            if -len(current) <= index < len(current):
+                current = current[index]
+            else:
+                return MISSING
+        else:
+            return MISSING
+    return current
+
+
+@handles(json_fields.KeyTransform)
+def _key_transform(ec: ExpressionCompiler, transform: Any) -> Evaluator:
+    base, keys = _key_path(transform)
+    source = ec.compile(base)
+
+    def evaluate(scope: Scope) -> Any:
+        value = source(scope)
+        return MISSING if is_null(value) else _json_get(value, keys)
+
+    return evaluate
+
+
+@handles(json_fields.KeyTextTransform)
+def _key_text_transform(ec: ExpressionCompiler, transform: Any) -> Evaluator:
+    inner = _key_transform(ec, transform)
+
+    def evaluate(scope: Scope) -> Any:
+        value = inner(scope)
+        return None if is_null(value) else as_text(value)
+
+    return evaluate
+
+
+@handles(json_fields.KeyTransformIsNull)
+def _key_isnull(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    lhs = ec.compile(lookup.lhs)
+    wanted = bool(lookup.rhs)
+    # isnull=True on a key means "the key is absent"; a JSON null value is present.
+    return lambda scope: (lhs(scope) is MISSING) == wanted
+
+
+def json_equal(a: Any, b: Any) -> bool:
+    """JSON equality: booleans are not numbers, ``1 == 1.0``, containers compare deeply."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(json_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(json_equal(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, int | float) and isinstance(b, int | float):
+        return a == b
+    return type(a) is type(b) and bool(a == b)
+
+
+@handles(json_fields.JSONExact)
+def _json_exact(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    lhs = ec.compile(lookup.lhs)
+    rhs = _rhs_evaluator(ec, lookup)
+
+    def evaluate(scope: Scope) -> Truth:
+        left, right = lhs(scope), rhs(scope)
+        if right is None:
+            return left is None  # JSON null (a missing key is not null)
+        if left is MISSING or left is None:
+            return None
+        return json_equal(left, right)
+
+    return evaluate
+
+
+def _json_contains(container: Any, contained: Any) -> bool:
+    if isinstance(contained, dict):
+        return isinstance(container, dict) and all(
+            key in container and _json_contains(container[key], value)
+            for key, value in contained.items()
+        )
+    if isinstance(contained, list):
+        if not isinstance(container, list):
+            return False
+        return all(any(_json_contains(item, wanted) for item in container) for wanted in contained)
+    if isinstance(container, list):
+        return any(_json_contains(item, contained) for item in container)
+    return json_equal(container, contained)
+
+
+@handles(json_fields.DataContains)
+def _data_contains(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    lhs = ec.compile(lookup.lhs)
+    rhs = _rhs_evaluator(ec, lookup)
+
+    def evaluate(scope: Scope) -> Truth:
+        left, right = lhs(scope), rhs(scope)
+        if is_null(left) or right is None:
+            return None
+        return _json_contains(left, right)
+
+    return evaluate
+
+
+@handles(json_fields.ContainedBy)
+def _contained_by(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    lhs = ec.compile(lookup.lhs)
+    rhs = _rhs_evaluator(ec, lookup)
+
+    def evaluate(scope: Scope) -> Truth:
+        left, right = lhs(scope), rhs(scope)
+        if is_null(left) or right is None:
+            return None
+        return _json_contains(right, left)
+
+    return evaluate
+
+
+@handles(json_fields.HasKeyLookup)
+def _has_key(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    base, prefix = _key_path(lookup.lhs)
+    source = ec.compile(base)
+    raw = lookup.rhs
+    if isinstance(lookup, json_fields.HasKeys):
+        paths = [[*prefix, str(item)] for item in raw]
+    else:
+        paths = [[*prefix, str(raw)]]
+    need_all = type(lookup) is json_fields.HasKeys
+    combine = all if need_all else any
+
+    def evaluate(scope: Scope) -> Truth:
+        value = source(scope)
+        if is_null(value):
+            return None
+        return combine(_json_get(value, path) is not MISSING for path in paths)
+
+    return evaluate
+
+
+@handles(json_fields.KeyTransformFactory)
+def _factory(ec: ExpressionCompiler, value: Any) -> Evaluator:  # pragma: no cover
+    raise NotSupportedError("Unresolved JSON key transform.")
+
+
+def json_value(value: Any) -> Any:
+    return null_to_none(value)

@@ -1,0 +1,195 @@
+"""Thin client for the ``iwe`` CLI in its JSON mode (docs/spec/05-iwe.md)."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from django.core.exceptions import ImproperlyConfigured
+from django.db import DatabaseError, DataError, IntegrityError, OperationalError
+
+MIN_VERSION = (0, 36, 0)
+INSTALL_HINT = "Install it with `task iwe:install` or set OPTIONS['IWE_BINARY']."
+
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+@dataclass(frozen=True)
+class FoundDocument:
+    """A document as returned by ``iwe find``: key, frontmatter and (optionally) body."""
+
+    key: str
+    frontmatter: dict[str, Any]
+    body: str | None
+
+
+class IweError(DatabaseError):
+    """Raised when an iwe command fails in a way that has no better Django exception."""
+
+
+def key_filter(keys: Sequence[str]) -> dict[str, Any]:
+    """Filter selecting exactly the given document keys."""
+    return {"$key": {"$in": list(keys)}}
+
+
+def prefix_filter(prefix: str) -> dict[str, Any]:
+    """Filter selecting every document whose key starts with ``prefix``."""
+    return {"$key": {"$startsWith": prefix}}
+
+
+class IweClient:
+    """Runs iwe in one workspace directory. All calls are synchronous subprocesses."""
+
+    def __init__(self, binary: str, workspace: Path, timeout: float) -> None:
+        self.binary = binary
+        self.workspace = workspace
+        self.timeout = timeout
+
+    # ------------------------------------------------------------------ helpers
+    def _run(
+        self, args: list[str], stdin: str | None = None, *, in_workspace: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        if in_workspace:
+            # iwe finds its project root by walking up to a `.iwe` directory; make sure it
+            # stops here (an empty directory is invisible to git, docs/spec/05-iwe.md IWE-002).
+            (self.workspace / ".iwe").mkdir(exist_ok=True)
+        try:
+            return subprocess.run(
+                [self.binary, *args],
+                cwd=self.workspace if in_workspace else None,
+                input=stdin,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=self.timeout,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise ImproperlyConfigured(
+                f"iwe binary {self.binary!r} was not found. {INSTALL_HINT}"
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise OperationalError(
+                f"iwe {args[0]} did not finish within {self.timeout} seconds"
+            ) from exc
+
+    @staticmethod
+    def _describe(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
+        stderr = result.stderr.strip() or result.stdout.strip()
+        return f"iwe {args[0]} failed (exit {result.returncode}): {stderr}"
+
+    def _check(self, args: list[str], result: subprocess.CompletedProcess[str]) -> None:
+        if result.returncode == 0:
+            return
+        stderr = result.stderr.strip()
+        if "--strict blocked the write" in stderr:
+            details = stderr.split("\n", 1)[1] if "\n" in stderr else stderr
+            raise DataError(f"Document schema validation failed:\n{details}")
+        if "already exists" in stderr:
+            raise IntegrityError(self._describe(args, result))
+        raise IweError(self._describe(args, result))
+
+    # ------------------------------------------------------------------ commands
+    def version(self) -> tuple[int, int, int]:
+        args = ["--version"]
+        result = self._run(args, in_workspace=False)
+        self._check(args, result)
+        match = _VERSION_RE.search(result.stdout)
+        if match is None:
+            raise ImproperlyConfigured(f"Cannot parse iwe version from {result.stdout!r}")
+        major, minor, patch = (int(part) for part in match.groups())
+        return major, minor, patch
+
+    def check_version(self) -> None:
+        found = self.version()
+        if found < MIN_VERSION:
+            wanted = ".".join(map(str, MIN_VERSION))
+            raise ImproperlyConfigured(
+                f"iwe {'.'.join(map(str, found))} is too old, {wanted}+ is required. {INSTALL_HINT}"
+            )
+
+    def find(self, filter_: dict[str, Any], *, with_body: bool) -> list[FoundDocument]:
+        projection = {"key": "$key", "fm": "$frontmatter"}
+        if with_body:
+            projection["body"] = "$content"
+        args = [
+            "find",
+            "-f",
+            "json",
+            "-l",
+            "0",
+            "--filter",
+            json.dumps(filter_, ensure_ascii=False),
+            "--project",
+            json.dumps(projection),
+        ]
+        result = self._run(args)
+        self._check(args, result)
+        try:
+            items = json.loads(result.stdout)
+        except json.JSONDecodeError as exc:
+            raise IweError(f"iwe find returned invalid JSON: {exc}") from exc
+        documents = []
+        for item in items:
+            frontmatter = item.get("fm") or {}
+            if not isinstance(frontmatter, dict):
+                raise DataError(f"Document {item.get('key')!r} has a non-mapping frontmatter")
+            body = item.get("body") if with_body else None
+            documents.append(FoundDocument(item["key"], frontmatter, body))
+        return documents
+
+    def keys(self, filter_: dict[str, Any]) -> list[str]:
+        args = ["find", "-f", "keys", "-l", "0", "--filter", json.dumps(filter_)]
+        result = self._run(args)
+        self._check(args, result)
+        return [line for line in result.stdout.splitlines() if line]
+
+    def create(self, key: str, content: str) -> None:
+        args = ["create", key, "--content", "-", "--strict"]
+        result = self._run(args, stdin=content)
+        self._check(args, result)
+
+    def update(self, key: str, content: str) -> None:
+        args = ["update", "-k", key, "-c", "-", "--strict", "--quiet"]
+        result = self._run(args, stdin=content)
+        self._check(args, result)
+
+    def delete(self, keys: Sequence[str]) -> list[str]:
+        """Delete documents and return every affected key (deleted and link-cleaned)."""
+        if not keys:
+            return []
+        args = ["delete", "--filter", json.dumps(key_filter(keys)), "-f", "keys", "--quiet"]
+        result = self._run(args)
+        self._check(args, result)
+        return [line for line in result.stdout.splitlines() if line]
+
+    def rename(self, old_key: str, new_key: str) -> list[str]:
+        """Move a document and rewrite links to it; return the affected keys."""
+        args = ["rename", old_key, new_key, "-f", "keys", "--quiet"]
+        result = self._run(args)
+        self._check(args, result)
+        return [line for line in result.stdout.splitlines() if line]
+
+    def validate(self, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
+        """Run ``iwe schema validate`` and return the reports that contain violations."""
+        args = ["schema", "validate", "-f", "json"]
+        if keys is not None:
+            if not keys:
+                return []
+            args += ["--filter", json.dumps(key_filter(keys))]
+        result = self._run(args)
+        if result.returncode not in (0, 1):
+            raise IweError(self._describe(args, result))
+        stdout = result.stdout.strip()
+        if not stdout:
+            return []
+        try:
+            reports: list[dict[str, Any]] = json.loads(stdout)
+        except json.JSONDecodeError as exc:
+            raise IweError(f"iwe schema validate returned invalid JSON: {exc}") from exc
+        return [report for report in reports if report.get("violations")]

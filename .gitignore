@@ -3,3 +3,10 @@ __pycache__/
 *.pyc
 # generated output of docs/references/md-libs/examples/*_roundtrip.py
 docs/references/md-libs/examples/sample.*.out.md
+# pinned iwe binary (scripts/install-iwe.sh)
+.tools/
+# demo project state (task run:demo)
+.demo/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
