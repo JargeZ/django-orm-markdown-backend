@@ -1,0 +1,14 @@
+# Changes here will be overwritten by Copier; rerun `.orca-vm/update.sh` instead of editing.
+_commit: v0.1.0
+_src_path: gh:JargeZ/orca-recipes
+claude_volume: orca-claude
+cursor_volume: orca-cursor
+dev_dockerfile: dev.Dockerfile
+git_token_keychain_service: django-orm-markdown-orca-gh-token
+opencode_volume: orca-opencode
+podman: true
+project_root: /home/dev/django-orm-markdown-backend
+project_slug: django-orm-markdown-backend
+repo_ref: master
+repo_url: https://github.com/JargeZ/django-orm-markdown-backend.git
+sync_command: uv sync

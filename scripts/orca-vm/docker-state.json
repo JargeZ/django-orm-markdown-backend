@@ -1,7 +1,0 @@
-{
-  "baseImage": "localhost/django-orm-markdown-orca-base",
-  "snapshotId": "localhost/django-orm-markdown-orca-base",
-  "repoUrl": "https://github.com/JargeZ/django-orm-markdown-backend.git",
-  "repoRef": "master",
-  "projectRoot": "/home/dev/django-orm-markdown-backend"
-}

@@ -7,5 +7,7 @@ environmentRecipes:
     destroy: ./scripts/orca-vm/toolbox-destroy.sh
   - id: docker
     name: Local Docker
-    create: ./scripts/orca-vm/docker-create.sh
-    destroy: ./scripts/orca-vm/docker-destroy.sh
+    # One container per workspace: its checkout is the workspace (no extra "primary" entry).
+    checkoutMode: provisioned-root
+    create: ./.orca-vm/docker-create.sh
+    destroy: ./.orca-vm/docker-destroy.sh

@@ -1,5 +1,8 @@
 version: '3'
 
+includes:
+  orca: ./.orca-vm/Taskfile.yaml
+
 tasks:
   # ---------------------------------------------------------------- checks
   check:
@@ -47,34 +50,3 @@ tasks:
     cmds:
       # ponytail: exit 5 = "no tests collected", tolerated until the first test lands
       - uv run pytest {{.CLI_ARGS}} || [ $? -eq 5 ]
-
-  # ------------------------------------------------------ orca local docker
-  orca:setup:
-    desc: Provision everything the "Local Docker" Orca recipe needs (idempotent)
-    cmds:
-      - task: orca:claude-token
-      - task: orca:gh-token
-      - task: orca:base-image
-      - task: orca:check
-
-  orca:claude-token:
-    desc: Store a long-lived Claude token in the macOS Keychain (no-op if present, FORCE=1 to reissue)
-    interactive: true
-    cmds:
-      - ./scripts/orca-vm/claude-token-setup.sh
-
-  orca:gh-token:
-    desc: Store a fine-grained GitHub token (this repo only) in the macOS Keychain (no-op if present, FORCE=1 to replace)
-    interactive: true
-    cmds:
-      - ./scripts/orca-vm/gh-token-setup.sh
-
-  orca:base-image:
-    desc: Build the base Docker image (tools + repo + uv sync); rerun after Dockerfile or deps change
-    cmds:
-      - ./scripts/orca-vm/docker-base-snapshot.sh >/dev/null
-
-  orca:check:
-    desc: End-to-end self-test of the docker recipe (create + destroy)
-    cmds:
-      - orca vm recipe doctor docker --repo-path "{{.ROOT_DIR}}" --provision --json | jq -e '.ok' >/dev/null
