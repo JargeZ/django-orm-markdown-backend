@@ -6,6 +6,9 @@ See docs/spec/06-queries.md, 07-writes.md and 08-transactions.md.
 from __future__ import annotations
 
 from django.db.backends.base.features import BaseDatabaseFeatures
+from django.utils.functional import cached_property
+
+from django_markdown_backend import django_tests
 
 
 class DatabaseFeatures(BaseDatabaseFeatures):
@@ -99,7 +102,10 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     supports_tuple_lookups = False
     supports_logical_xor = True
     greatest_least_ignores_nulls = False
-    supports_bit_aggregations = False
+    supports_bit_aggregations = True
+    supports_default_in_bit_aggregations = True
+    supports_any_value = True
+    supports_aggregate_order_by_clause = True
     has_select_for_update = False
     can_distinct_on_fields = False
     supports_select_for_update_with_limit = False
@@ -115,3 +121,15 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     can_introspect_materialized_views = False
     can_clone_databases = False
     test_db_allows_multiple_connections = True
+
+    # Django's own test suite (TST-007).
+    @cached_property
+    def django_test_skips(self) -> dict[str, set[str]]:  # type: ignore[override]
+        skips: dict[str, set[str]] = dict(super().django_test_skips)
+        for reason, tests in django_tests.SKIPS.items():
+            skips[reason] = skips.get(reason, set()) | tests
+        return skips
+
+    @cached_property
+    def django_test_expected_failures(self) -> set[str]:  # type: ignore[override]
+        return set(super().django_test_expected_failures) | django_tests.EXPECTED_FAILURES

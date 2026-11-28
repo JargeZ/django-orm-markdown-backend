@@ -23,7 +23,8 @@
   | float | `{type: number}` |
   | decimal | `{type: string, pattern: '^-?\d+(\.\d+)?$'}` |
   | строковые | `{type: string}` + `maxLength` из `max_length` |
-  | date / datetime | `{type: string, format: date / date-time}` |
+  | date | `{type: string, format: date}` |
+  | datetime | `{type: string, pattern: ...}` (ISO 8601, смещение необязательно: без `USE_TZ` значения наивные, а `format: date-time` требует смещение) |
   | time | `{type: string, pattern: '^\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$'}` (`format: time` требует смещение) |
   | duration | `{type: string, pattern: ...}` (ISO 8601 с долями секунды; `format: duration` их не допускает) |
   | uuid | `{type: string, format: uuid}` |

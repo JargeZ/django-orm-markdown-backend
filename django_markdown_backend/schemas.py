@@ -19,6 +19,8 @@ from django_markdown_backend.storage.workspace import SCHEMA_DIALECT
 DECIMAL_PATTERN = r"^-?\d+(\.\d+)?$"
 # JSON Schema "format: time" is RFC 3339 full-time and requires an offset; TimeField is naive.
 TIME_PATTERN = r"^\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$"
+# "format: date-time" requires an offset; without USE_TZ datetimes are naive.
+DATETIME_PATTERN = r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$"
 # "format: duration" (RFC 3339) has no fractional seconds; Django writes microseconds.
 DURATION_PATTERN = r"^-?P(\d+D)?(T(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$"
 
@@ -52,7 +54,7 @@ def _base_type(field: Field[Any, Any]) -> dict[str, Any]:
     if kind == "DateField":
         return {"type": "string", "format": "date"}
     if kind == "DateTimeField":
-        return {"type": "string", "format": "date-time"}
+        return {"type": "string", "pattern": DATETIME_PATTERN}
     if kind == "TimeField":
         return {"type": "string", "pattern": TIME_PATTERN}
     if kind == "DurationField":

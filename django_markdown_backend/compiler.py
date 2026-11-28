@@ -7,6 +7,7 @@ prepared query with :mod:`django_markdown_backend.engine`.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -42,6 +43,27 @@ if TYPE_CHECKING:
 Output = tuple[Any, ...]
 
 
+def _empty_result(result_type: str) -> Any:
+    if result_type == MULTI:
+        return iter([])
+    if result_type == ROW_COUNT:
+        return 0
+    return None
+
+
+def describe_sql(compiler: Any) -> str:
+    """The SQL text Django built for ``compiler`` (for the query log only)."""
+    built = compiler.as_sql()
+    parts = built if isinstance(built, list) else [built]
+    texts = []
+    for sql, params in parts:
+        try:
+            texts.append(sql % tuple(repr(p) for p in params))
+        except (TypeError, ValueError):
+            texts.append(sql)
+    return "; ".join(texts)
+
+
 class SQLCompiler(compiler.SQLCompiler):
     connection: DatabaseWrapper
     # Parts of Query/SQLCompiler used here are not described by django-stubs.
@@ -73,6 +95,10 @@ class SQLCompiler(compiler.SQLCompiler):
             self._plan = SelectPlan(self, extra_select, order_by)
         return self._plan
 
+    def prepare_plan(self) -> None:
+        """Resolve the query without touching the database (FieldError & co. surface here)."""
+        self.build_plan()
+
     def evaluate(self, context: ExecutionContext, outer: Scope | None = None) -> list[Output]:
         """Rows of this query (raw database values, extra select columns included)."""
         return self.build_plan().run(context, outer)
@@ -86,11 +112,31 @@ class SQLCompiler(compiler.SQLCompiler):
         result_type = result_type or NO_RESULTS
         if result_type == CURSOR:
             raise NotSupportedError("Cursors are not supported by the markdown backend.")
+        # Errors in the query itself (FieldError, ...) come before any database access,
+        # like in SQL backends where as_sql() runs before a cursor is opened.
+        try:
+            self.prepare_plan()
+        except EmptyResultSet:
+            return _empty_result(result_type)
+        self.connection.validate_no_broken_transaction()
+        started = time.monotonic()
+        sql = None
+        if self.connection.queries_logged:
+            try:
+                sql = describe_sql(self)
+            except EmptyResultSet:
+                # An SQL backend runs no query at all (and logs none).
+                return _empty_result(result_type)
+            except Exception as exc:
+                sql = f"/* {type(exc).__name__} */"
         with self.connection.wrap_database_errors, self.connection.session.reading():
             try:
                 rows = self.evaluate(ExecutionContext(self.connection))
             except EmptyResultSet:
-                rows = []
+                return _empty_result(result_type)
+        if sql is not None:
+            text = sql
+            self.connection.record_query(lambda: text, started)
         width = self.col_count
         rows = [row[:width] for row in rows]
         if result_type == ROW_COUNT:
@@ -132,10 +178,23 @@ class SQLInsertCompiler(compiler.SQLInsertCompiler, SQLCompiler):
         return value
 
     def execute_sql(self, returning_fields: Any = None) -> list[Output]:  # type: ignore[override]
+        self.returning_fields = returning_fields  # used by as_sql() for the query log
         connection = self.connection
         opts = self.query.get_meta()
         model = self.query.model
-        with connection.wrap_database_errors, connection.session.writing():
+        # Values are prepared before any database access, like as_sql() of SQL backends: a
+        # TypeError for a bad value comes before the broken-transaction check.
+        with connection.wrap_database_errors:
+            prepared = [
+                {column_of(f): self._value(f, obj) for f in self.query.fields}
+                for obj in self.query.objs
+            ]
+        connection.validate_no_broken_transaction()
+        with (
+            connection.wrap_database_errors,
+            connection.logged(lambda: describe_sql(self)),
+            connection.session.writing(),
+        ):
             context = ExecutionContext(connection)
             codec = context.codec(model)
             existing = context.rows(model)
@@ -143,8 +202,7 @@ class SQLInsertCompiler(compiler.SQLInsertCompiler, SQLCompiler):
             pk_column = column_of(codec.pk)
             taken = {hashable(row[pk_column]) for row in existing}
             new_rows: list[Row] = []
-            for obj in self.query.objs:
-                row: Row = {column_of(f): self._value(f, obj) for f in self.query.fields}
+            for row in prepared:
                 for field in opts.local_concrete_fields:
                     column = column_of(field)
                     if column in row or field.generated:
@@ -198,7 +256,12 @@ class SQLDeleteCompiler(compiler.SQLDeleteCompiler, SQLCompiler):
     def execute_sql(self, result_type: str | None = MULTI) -> Any:  # type: ignore[override]
         connection = self.connection
         model = self.query.model
-        with connection.wrap_database_errors, connection.session.writing():
+        connection.validate_no_broken_transaction()
+        with (
+            connection.wrap_database_errors,
+            connection.logged(lambda: describe_sql(self)),
+            connection.session.writing(),
+        ):
             query = self._target_query()
             query.get_initial_alias()
             context = ExecutionContext(connection)
@@ -220,8 +283,17 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
     query: Any
 
     def execute_sql(self, result_type: str | None) -> Any:  # type: ignore[override]
+        with self.connection.wrap_database_errors:
+            self.pre_sql_setup()
+            self._prepared = (
+                self._assignments(ExpressionCompiler(self)) if self.query.values else []
+            )
+        self.connection.validate_no_broken_transaction()
         with self.connection.wrap_database_errors, self.connection.session.writing():
+            started = time.monotonic()
             row_count = self._update()
+            if row_count is not None:
+                self.connection.record_query(lambda: describe_sql(self), started)
             is_empty = row_count is None
             row_count = row_count or 0
             for query in self.query.get_related_updates():
@@ -260,8 +332,9 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
             assignments.append((field, constant(prepared), False))
         return assignments
 
+    _prepared: list[tuple[Any, Any, bool]] = []
+
     def _update(self) -> int | None:
-        self.pre_sql_setup()
         if not self.query.values:
             return None
         connection = self.connection
@@ -269,7 +342,7 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
         context = ExecutionContext(connection)
         codec = context.codec(model)
         ec = ExpressionCompiler(self)
-        assignments = self._assignments(ec)
+        assignments = self._prepared
         self.query.get_initial_alias()
         plan = FilterPlan(ec, self.query, self.query.where)
         alias = plan.base_alias()
@@ -329,6 +402,11 @@ class SQLAggregateCompiler(compiler.SQLAggregateCompiler, SQLCompiler):
         annotations = list(self.query.annotation_select.values())
         self.col_count = len(annotations)
         return [tuple(ec.compile(annotation)(group) for annotation in annotations)]
+
+    def prepare_plan(self) -> None:
+        self.query.inner_query.get_compiler(
+            connection=self.connection, elide_empty=self.elide_empty
+        ).prepare_plan()
 
     def build_plan(self) -> SelectPlan:  # pragma: no cover - not used for aggregates
         raise NotSupportedError("Aggregate queries have no select plan.")

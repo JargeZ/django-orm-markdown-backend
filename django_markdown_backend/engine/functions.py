@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.db import DataError, NotSupportedError
+from django.db.models import Func
 from django.db.models import functions as f
 from django.db.models.fields import DateTimeField
 from django.db.models.functions.datetime import TruncBase
@@ -21,6 +22,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 
 from django_markdown_backend.engine.expressions import (
+    FALLBACKS,
     Evaluator,
     ExpressionCompiler,
     _sub,
@@ -292,7 +294,8 @@ def _trunc(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 @handles(f.Now)
 def _now(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     def evaluate(scope: Scope) -> Any:
-        return ec.connection.ops.adapt_datetimefield_value(timezone.now())
+        # One timestamp per statement, like CURRENT_TIMESTAMP in SQL.
+        return ec.connection.ops.adapt_datetimefield_value(scope.context.now)
 
     return evaluate
 
@@ -379,12 +382,12 @@ _BINARY_MATH: dict[type, Callable[[Any, Any], Any]] = {
 
 @handles(*_UNARY_MATH)
 def _unary_math(ec: ExpressionCompiler, expression: Any) -> Evaluator:
-    return _nullsafe(ec, expression, _UNARY_MATH[type(expression)])
+    return _nullsafe(ec, expression, _by_class(_UNARY_MATH, expression))
 
 
 @handles(*_BINARY_MATH)
 def _binary_math(ec: ExpressionCompiler, expression: Any) -> Evaluator:
-    return _nullsafe(ec, expression, _BINARY_MATH[type(expression)])
+    return _nullsafe(ec, expression, _by_class(_BINARY_MATH, expression))
 
 
 @handles(f.Round)
@@ -471,7 +474,61 @@ _TEXT: dict[type, Callable[..., Any]] = {
 
 @handles(*_TEXT)
 def _text_function(ec: ExpressionCompiler, expression: Any) -> Evaluator:
-    return _nullsafe(ec, expression, _TEXT[type(expression)])
+    return _nullsafe(ec, expression, _by_class(_TEXT, expression))
+
+
+def _by_class(table: dict[type, Callable[..., Any]], expression: Any) -> Callable[..., Any]:
+    """The table entry of the expression's class or of its nearest base class."""
+    for cls in type(expression).__mro__:
+        if cls in table:
+            return table[cls]
+    raise NotSupportedError(f"{type(expression).__name__} is not supported.")  # pragma: no cover
+
+
+# A plain Func(..., function="ABS") or a custom Func subclass with a standard SQL function
+# name is evaluated like the matching Django function (SQL backends run it in the database).
+def _named(table: dict[type, Callable[..., Any]]) -> dict[str, Callable[..., Any]]:
+    named = {}
+    for cls, fn in table.items():
+        name = getattr(cls, "function", None)
+        if isinstance(name, str):
+            named[name] = fn
+    return named
+
+
+_SQL_NAMES: dict[str, Callable[..., Any]] = {
+    **_named(_UNARY_MATH),
+    **_named(_BINARY_MATH),
+    **_named(_TEXT),
+    "CHAR_LENGTH": lambda value: len(_text(value)),
+    "CEILING": _ceil,
+    "SUBSTR": _substr,
+}
+
+
+def _sql_function(ec: ExpressionCompiler, expression: Any) -> Evaluator | None:
+    if not isinstance(expression, Func) or type(expression).as_sql is not Func.as_sql:
+        return None
+    name = expression.extra.get("function", expression.function)
+    template = expression.extra.get("template", expression.template)
+    if not isinstance(name, str) or template != Func.template:
+        return None
+    if name.upper() in ("COALESCE", "NULLIF", "CONCAT", "GREATEST", "LEAST"):
+        django_class = {
+            "COALESCE": f.Coalesce,
+            "NULLIF": f.NullIf,
+            "CONCAT": f.ConcatPair,
+            "GREATEST": f.Greatest,
+            "LEAST": f.Least,
+        }[name.upper()]
+        clone = django_class.__new__(django_class)
+        clone.__dict__.update(expression.__dict__)
+        return ec.compile(clone)
+    fn = _SQL_NAMES.get(name.upper())
+    return None if fn is None else _nullsafe(ec, expression, fn)
+
+
+FALLBACKS.append(_sql_function)
 
 
 # ---------------------------------------------------------------------- JSON and UUID

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import functools
 import math
+import operator
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from django.db import NotSupportedError
 from django.db.models import aggregates as agg
+from django.db.models.expressions import OrderBy
 from django.db.models.functions import Coalesce  # noqa: F401  (imported for registration order)
 
 from django_markdown_backend.engine.expressions import Evaluator, ExpressionCompiler, handles
@@ -147,10 +150,13 @@ def _variance_handler(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 def _string_agg(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     sources, condition = _prepare(ec, expression)
     value_source, delimiter_source = sources[0], sources[-1]
-    ordering = []
+    ordering: list[tuple[Evaluator, bool, bool | None]] = []
     if expression.order_by is not None:
         for order in expression.order_by.get_source_expressions():
-            ordering.append((ec.compile(order.expression), order.descending, order.nulls_first))
+            if isinstance(order, OrderBy):
+                ordering.append((ec.compile(order.expression), order.descending, order.nulls_first))
+            else:
+                ordering.append((ec.compile(order), False, None))
     distinct = expression.distinct
 
     def evaluate(scope: Scope) -> Any:
@@ -191,6 +197,18 @@ def _any_value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
         return values[0] if values else None
 
     return evaluate
+
+
+def _bits(operation: Callable[[int, int], int]) -> Callable[[Sequence[Any]], Any]:
+    def compute(values: Sequence[Any]) -> Any:
+        return functools.reduce(operation, (int(v) for v in values)) if values else None
+
+    return compute
+
+
+handles(agg.BitAnd)(_simple(_bits(operator.and_)))
+handles(agg.BitOr)(_simple(_bits(operator.or_)))
+handles(agg.BitXor)(_simple(_bits(operator.xor)))
 
 
 @handles(agg.Aggregate)

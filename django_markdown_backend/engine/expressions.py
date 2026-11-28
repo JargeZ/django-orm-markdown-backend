@@ -39,6 +39,7 @@ from django.db.models.expressions import (
     Window,
 )
 from django.db.models.fields import json as json_fields
+from django.db.models.fields import tuple_lookups
 from django.db.models.sql.compiler import PositionRef
 from django.db.models.sql.query import Query
 from django.db.models.sql.where import AND, OR, XOR, ExtraWhere, NothingNode, WhereNode
@@ -98,6 +99,10 @@ class ExpressionCompiler:
             handler = _HANDLERS.get(cls)
             if handler is not None:
                 return handler(self, expression)
+        for fallback in FALLBACKS:
+            evaluator = fallback(self, expression)
+            if evaluator is not None:
+                return evaluator
         raise NotSupportedError(
             f"{type(expression).__name__} expressions are not supported by the markdown backend."
         )
@@ -116,6 +121,10 @@ class ExpressionCompiler:
 # ---------------------------------------------------------------------- basics
 
 
+# Compilers tried, in order, for expressions without a registered handler.
+FALLBACKS: list[Callable[[ExpressionCompiler, Any], Evaluator | None]] = []
+
+
 @handles(Col)
 def _col(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     alias: str = expression.alias or expression.target.model._meta.db_table
@@ -127,8 +136,12 @@ def _col(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 def _value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     value = expression.value
     output_field = expression._output_field_or_none
-    if value is None and isinstance(output_field, JSONField):
-        return constant(JSON_NULL)  # Value(None, JSONField()) is JSON null
+    if (
+        value is None
+        and isinstance(output_field, JSONField)
+        and getattr(expression, "for_save", False)
+    ):
+        return constant(JSON_NULL)  # saving Value(None, JSONField()) stores JSON null
     if output_field is not None and value is not None:
         if getattr(expression, "for_save", False):
             value = output_field.get_db_prep_save(value, connection=ec.connection)
@@ -215,7 +228,77 @@ def _window(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 
 @handles(ColPairs)
 def _col_pairs(ec: ExpressionCompiler, expression: Any) -> Evaluator:
-    raise NotSupportedError("Composite primary keys are not supported by the markdown backend.")
+    """Several columns at once (multi-column relations, Django's tuple lookups)."""
+    parts = [ec.compile(col) for col in expression.get_cols()]
+    return lambda scope: tuple(part(scope) for part in parts)
+
+
+def _tuple_rhs(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    """Right-hand side of a tuple lookup as a tuple (or list of tuples for ``in``)."""
+    rhs = lookup.rhs
+    if isinstance(rhs, Query):
+        rows = _subquery_rows(ec, rhs)
+        return lambda scope: [tuple(row) for row in rows(scope)]
+    if hasattr(rhs, "resolve_expression"):
+        return ec.compile(rhs)
+    fields = [col.output_field for col in lookup.lhs.get_cols()]
+
+    def prepare(values: Any) -> tuple[Any, ...]:
+        return tuple(
+            None if value is None else field.get_db_prep_value(value, ec.connection)
+            for field, value in zip(fields, values, strict=True)
+        )
+
+    if isinstance(lookup, lookups.In):
+        prepared = [prepare(values) for values in rhs]
+        return constant(prepared)
+    return constant(prepare(rhs))
+
+
+def _tuple_lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    lhs = ec.compile(lookup.lhs)
+    rhs = _tuple_rhs(ec, lookup)
+    if isinstance(lookup, lookups.IsNull):
+        wanted = bool(lookup.rhs)
+        # (a, b) IS NULL: any column is NULL (Django's TupleIsNull semantics).
+        return lambda scope: any(is_null(v) for v in lhs(scope)) == wanted
+    if isinstance(lookup, lookups.In):
+
+        def member(scope: Scope) -> Truth:
+            left = lhs(scope)
+            if any(is_null(v) for v in left):
+                return None
+            key = tuple(hashable(v) for v in left)
+            return any(key == tuple(hashable(v) for v in right) for right in rhs(scope))
+
+        return member
+    compare = {
+        lookups.Exact: operator.eq,
+        lookups.GreaterThan: operator.gt,
+        lookups.GreaterThanOrEqual: operator.ge,
+        lookups.LessThan: operator.lt,
+        lookups.LessThanOrEqual: operator.le,
+    }
+    op = next(fn for cls, fn in compare.items() if isinstance(lookup, cls))
+
+    def evaluate(scope: Scope) -> Truth:
+        left, right = lhs(scope), rhs(scope)
+        if any(is_null(v) for v in (*left, *right)):
+            return None
+        return bool(op(tuple(left), tuple(right)))
+
+    return evaluate
+
+
+handles(
+    tuple_lookups.TupleExact,
+    tuple_lookups.TupleIn,
+    tuple_lookups.TupleIsNull,
+    tuple_lookups.TupleGreaterThan,
+    tuple_lookups.TupleGreaterThanOrEqual,
+    tuple_lookups.TupleLessThan,
+    tuple_lookups.TupleLessThanOrEqual,
+)(_tuple_lookup)
 
 
 @handles(ResolvedOuterRef)

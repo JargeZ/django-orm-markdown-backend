@@ -118,6 +118,12 @@ class DatabaseOperations(BaseDatabaseOperations):
     def adapt_datetimefield_value(self, value: Any) -> Any:
         if value is None or not isinstance(value, datetime.datetime):
             return value
+        if timezone.is_aware(value) and not settings.USE_TZ:
+            # Like the SQLite and MySQL backends: the stored value has no offset.
+            raise ValueError(
+                "The markdown backend does not support timezone-aware datetimes when "
+                "USE_TZ is False."
+            )
         return _naive_db_datetime(value)
 
     def adapt_timefield_value(self, value: Any) -> Any:

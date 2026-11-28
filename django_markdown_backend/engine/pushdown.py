@@ -60,6 +60,8 @@ def _scalar(slot: Slot, value: Any) -> Any:
     if kind == "BooleanField" and isinstance(value, bool):
         return value
     if kind in INTEGER_TYPES and isinstance(value, int) and not isinstance(value, bool):
+        if not -(2**63) <= value < 2**63:
+            raise ValueError(value)  # iwe compares 64-bit integers only
         return value
     if kind in TEXT_TYPES and isinstance(value, str) and _unambiguous_text(value):
         return value

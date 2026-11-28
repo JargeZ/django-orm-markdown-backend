@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import yaml
-from django.db import DataError
+from django.db import DataError, transaction
 from django.utils import timezone
 
 from tests.testapp.models import Article, Author, Event, Record, Tag
@@ -261,7 +261,7 @@ def test_human_written_relation_forms(clone: Path) -> None:
 
 def test_link_to_another_table_is_a_data_error(clone: Path) -> None:
     write(clone, "testapp_record/5", "---\n{}\n---\n\n# Field author\n\n[[testapp_tag/news]]\n")
-    with pytest.raises(DataError, match="author_id"):
+    with pytest.raises(DataError, match="author_id"), transaction.atomic(using="markdown"):
         list(Record.objects.all())
 
 
@@ -270,13 +270,16 @@ def test_missing_column_reads_as_null_and_bad_values_fail(clone: Path) -> None:
     record = Record.objects.get(pk=7)
     assert record.amount is None and record.summary is None and record.data is None
     write(clone, "testapp_record/8", "---\namount: many\n---\n")
-    with pytest.raises(DataError, match="testapp_record/8: amount"):
+    with (
+        pytest.raises(DataError, match="testapp_record/8: amount"),
+        transaction.atomic(using="markdown"),
+    ):
         list(Record.objects.all())
 
 
 def test_non_canonical_file_name_is_a_data_error(clone: Path) -> None:
     write(clone, "testapp_record/007", "---\nname: x\n---\n")
-    with pytest.raises(DataError, match="canonical"):
+    with pytest.raises(DataError, match="canonical"), transaction.atomic(using="markdown"):
         list(Record.objects.all())
 
 
@@ -287,7 +290,7 @@ def test_documents_in_subdirectories_are_not_rows(clone: Path) -> None:
 
 def test_invalid_primary_keys_are_rejected() -> None:
     for slug in ["a/b", "[x]", ".hidden", " pad", "a|b", "a#b"]:
-        with pytest.raises(DataError):
+        with pytest.raises(DataError), transaction.atomic(using="markdown"):
             Tag.objects.create(slug=slug, title="x")
 
 

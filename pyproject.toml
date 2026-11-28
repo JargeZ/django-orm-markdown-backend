@@ -45,7 +45,7 @@ ignore = [
 [tool.mypy]
 strict = true
 plugins = ["mypy_django_plugin.main"]
-files = ["django_markdown_backend", "tests", "demo"]
+files = ["django_markdown_backend", "tests", "demo", "django_suite"]
 # Standalone PEP 723 scripts (research examples/benchmarks) with their own
 # inline deps (mistletoe, marko, GitPython, dulwich, ...) that are not part
 # of this project's dependency set.

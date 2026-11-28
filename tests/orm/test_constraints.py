@@ -14,40 +14,49 @@ pytestmark = pytest.mark.django_db(databases=["markdown"])
 
 def test_not_null() -> None:
     author = Author.objects.create(name="A")
-    with pytest.raises(
-        IntegrityError, match=re.escape("NOT NULL constraint failed: testapp_article.title")
+    with (
+        pytest.raises(
+            IntegrityError, match=re.escape("NOT NULL constraint failed: testapp_article.title")
+        ),
+        transaction.atomic(using="markdown"),
     ):
         Article.objects.create(title=None, author=author)  # type: ignore[misc]
-    with pytest.raises(IntegrityError, match="NOT NULL"):
+    with pytest.raises(IntegrityError, match="NOT NULL"), transaction.atomic(using="markdown"):
         Article.objects.create(title="x", author_id=None)  # type: ignore[misc]
 
 
 def test_unique_field_on_insert_and_update() -> None:
     Author.objects.create(name="A")
-    with pytest.raises(
-        IntegrityError, match=re.escape("UNIQUE constraint failed: testapp_author.name")
+    with (
+        pytest.raises(
+            IntegrityError, match=re.escape("UNIQUE constraint failed: testapp_author.name")
+        ),
+        transaction.atomic(using="markdown"),
     ):
         Author.objects.create(name="A")
     b = Author.objects.create(name="B")
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError), transaction.atomic(using="markdown"):
         Author.objects.filter(pk=b.pk).update(name="A")
     assert Author.objects.get(pk=b.pk).name == "B"
 
 
 def test_unique_within_one_statement() -> None:
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError), transaction.atomic(using="markdown"):
         Author.objects.bulk_create([Author(name="same"), Author(name="same")])
     assert not Author.objects.exists()
-    with pytest.raises(IntegrityError):
-        Author.objects.bulk_create([Author(name="x"), Author(name="y")])
+    Author.objects.bulk_create([Author(name="x"), Author(name="y")])
+    with pytest.raises(IntegrityError), transaction.atomic(using="markdown"):
         Author.objects.all().update(name="z")
     assert sorted(Author.objects.values_list("name", flat=True)) == ["x", "y"]
 
 
 def test_duplicate_primary_key() -> None:
     Tag.objects.create(slug="news", title="News")
-    with pytest.raises(
-        IntegrityError, match=re.escape("UNIQUE constraint failed: testapp_tag.slug")
+    with (
+        pytest.raises(
+            IntegrityError, match=re.escape("UNIQUE constraint failed: testapp_tag.slug")
+        ),
+        transaction.atomic(using="markdown"),
     ):
         Tag.objects.create(slug="news", title="Other")
     assert Tag.objects.get(pk="news").title == "News"
@@ -56,11 +65,14 @@ def test_duplicate_primary_key() -> None:
 def test_unique_together_and_conditional_unique() -> None:
     Stock.objects.create(code="A", region="eu", label="L1")
     Stock.objects.create(code="A", region="us")
-    with pytest.raises(IntegrityError, match=re.escape("testapp_stock.code, testapp_stock.region")):
+    with (
+        pytest.raises(IntegrityError, match=re.escape("testapp_stock.code, testapp_stock.region")),
+        transaction.atomic(using="markdown"),
+    ):
         Stock.objects.create(code="A", region="eu")
     # unique_active_label: the label must be unique among active rows only
     Stock.objects.create(code="B", region="eu", label="L1", active=False)
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError), transaction.atomic(using="markdown"):
         Stock.objects.create(code="C", region="eu", label="L1", active=True)
     # NULL labels never collide
     Stock.objects.create(code="D", region="eu", label=None)
@@ -68,10 +80,13 @@ def test_unique_together_and_conditional_unique() -> None:
 
 
 def test_check_constraint() -> None:
-    with pytest.raises(IntegrityError, match="CHECK constraint failed: stock_quantity_gte_0"):
+    with (
+        pytest.raises(IntegrityError, match="CHECK constraint failed: stock_quantity_gte_0"),
+        transaction.atomic(using="markdown"),
+    ):
         Stock.objects.create(code="A", region="eu", quantity=-1)
     stock = Stock.objects.create(code="A", region="eu", quantity=1)
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError), transaction.atomic(using="markdown"):
         Stock.objects.filter(pk=stock.pk).update(quantity=-5)
 
 

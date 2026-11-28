@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
 import tempfile
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -39,6 +43,9 @@ OPTION_DEFAULTS: dict[str, Any] = {
     "DEPTH": None,
     "TIMEOUT": 60,
 }
+
+
+logger = logging.getLogger("django.db.backends")
 
 
 def default_cache_dir() -> Path:
@@ -207,21 +214,54 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def _savepoint(self, sid: str) -> None:
         assert self.connection is not None
-        with self.wrap_database_errors:
+        with self.wrap_database_errors, self.logged(lambda: self.ops.savepoint_create_sql(sid)):
             self.connection.savepoint(sid)
 
     def _savepoint_rollback(self, sid: str) -> None:
         assert self.connection is not None
-        with self.wrap_database_errors:
+        with self.wrap_database_errors, self.logged(lambda: self.ops.savepoint_rollback_sql(sid)):
             self.connection.savepoint_rollback(sid)
 
     def _savepoint_commit(self, sid: str) -> None:
         assert self.connection is not None
-        with self.wrap_database_errors:
+        with self.wrap_database_errors, self.logged(lambda: self.ops.savepoint_commit_sql(sid)):
             self.connection.savepoint_commit(sid)
 
     def is_usable(self) -> bool:
         return self.connection is not None and not self.connection.closed
+
+    # ------------------------------------------------------------------ query log
+    @contextlib.contextmanager
+    def logged(self, describe: Callable[[], str]) -> Iterator[None]:
+        """Record one statement in ``queries_log`` like ``CursorDebugWrapper`` does.
+
+        Statements are evaluated without a cursor, so the compilers report them here; the
+        text is the (never executed) SQL Django built for the query. ``assertNumQueries``
+        and ``CaptureQueriesContext`` work as with SQL backends (TST-007).
+        """
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self.record_query(describe, started)
+
+    def record_query(self, describe: Callable[[], str], started: float) -> None:
+        if not self.queries_logged:
+            return
+        duration = time.monotonic() - started
+        try:
+            sql = describe()
+        except Exception as exc:  # the description must never break a statement
+            sql = f"/* {type(exc).__name__} */"
+        self.queries_log.append({"sql": sql, "time": f"{duration:.3f}"})
+        logger.debug(
+            "(%.3f) %s; args=%s; alias=%s",
+            duration,
+            sql,
+            None,
+            self.alias,
+            extra={"duration": duration, "sql": sql, "params": None, "alias": self.alias},
+        )
 
     # ------------------------------------------------------------------ backend API
     @property

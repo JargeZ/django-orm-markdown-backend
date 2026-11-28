@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 from django.core.management import CommandError, call_command
-from django.db import DataError, connections
+from django.db import DataError, connections, transaction
 
 from django_markdown_backend.schemas import model_schema
 from django_markdown_backend.storage.iwe import BREADCRUMB
@@ -59,16 +59,16 @@ def test_document_schema_is_merged() -> None:
 
 def test_writes_violating_the_schema_fail() -> None:
     author = Author.objects.create(name="A")
-    with pytest.raises(DataError, match="status"):
+    with pytest.raises(DataError, match="status"), transaction.atomic(using="markdown"):
         Article.objects.create(title="T", author=author, status="bogus")
-    with pytest.raises(DataError, match=r"maxLength|longer"):
+    with pytest.raises(DataError, match=r"maxLength|longer"), transaction.atomic(using="markdown"):
         Author.objects.create(name="x" * 101)
     assert Author.objects.count() == 1
 
 
 def test_body_schema_is_checked() -> None:
     Note.objects.create(title="ok", content="# One\n\ntext")
-    with pytest.raises(DataError):
+    with pytest.raises(DataError), transaction.atomic(using="markdown"):
         Note.objects.create(title="bad", content="# One\n\n# Two")
 
 

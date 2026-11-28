@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.apps import apps
 from django.db.models import Model
+from django.utils import timezone
 
 from django_markdown_backend.storage.codec import ModelCodec, Row
 
@@ -26,6 +27,7 @@ class ExecutionContext:
         self.connection = connection
         self._rows: dict[tuple[type[Model], str], list[Row]] = {}
         self._codecs: dict[type[Model], ModelCodec] = {}
+        self.now = timezone.now()
 
     def codec(self, model: type[Model]) -> ModelCodec:
         codec = self._codecs.get(model)

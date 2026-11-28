@@ -44,8 +44,16 @@ for _tag, _pattern, _first in _YAML12_RESOLVERS:
     _Dumper.add_implicit_resolver(_tag, re.compile(_pattern), list(_first))
 
 
+# Characters a YAML reader would fold, normalize or reject outside double quotes (NEL and the
+# Unicode line separators are line breaks in YAML, "\r" is normalized to "\n").
+_NEEDS_ESCAPES = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
+
+
 def _represent_str(dumper: yaml.SafeDumper, data: str) -> yaml.ScalarNode:
-    style = "|" if "\n" in data else None
+    if _NEEDS_ESCAPES.search(data):
+        style: str | None = '"'
+    else:
+        style = "|" if "\n" in data else None
     return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
 
 
