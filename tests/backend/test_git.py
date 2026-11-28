@@ -44,7 +44,7 @@ def connect(remote: Path, cache: Path, **options: Any) -> Session:
         depth=None,
     )
     repository = Repository(config)
-    iwe = IweClient(IWE, repository.path, 60)
+    iwe = IweClient(IWE, repository.path, 60, journal=repository.journal)
     repository.ensure_ready()
     return Session(repository, iwe)
 

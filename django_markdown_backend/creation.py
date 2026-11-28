@@ -58,7 +58,10 @@ class DatabaseCreation(BaseDatabaseCreation):
     def _destroy_test_db(self, test_database_name: str, verbosity: int) -> None:
         self.connection.close()
         path = Path(test_database_name)
-        cache = self._test_cache_dir(test_database_name)
+        cache = Path(
+            self.connection.settings_dict.get("OPTIONS", {}).get("CACHE_DIR")
+            or self._test_cache_dir(test_database_name)
+        )
         if cache.exists():
             for clone in cache.iterdir():
                 forget_repository(clone)
@@ -66,6 +69,23 @@ class DatabaseCreation(BaseDatabaseCreation):
         shutil.rmtree(path, ignore_errors=True)
         if (path.parent / _TEST_MARKER).exists():
             shutil.rmtree(path.parent, ignore_errors=True)
+
+    # ------------------------------------------------------------------ parallel test runs
+    def get_test_db_clone_settings(self, suffix: str) -> dict[str, Any]:
+        """Settings of the clone ``suffix`` used by ``runtests.py --parallel``."""
+        orig = self.connection.settings_dict
+        source = Path(orig["NAME"])
+        name = str(source.with_name(f"{source.stem}_{suffix}{source.suffix}"))
+        options = {**orig.get("OPTIONS", {}), "CACHE_DIR": str(source.parent / f"clones_{suffix}")}
+        return {**orig, "NAME": name, "OPTIONS": options}
+
+    def _clone_test_db(self, suffix: str, verbosity: int, keepdb: bool = False) -> None:
+        source = Path(self.connection.settings_dict["NAME"])
+        target = Path(self.get_test_db_clone_settings(suffix)["NAME"])
+        if target.exists() and not keepdb:
+            shutil.rmtree(target)
+        if not target.exists():
+            shutil.copytree(source, target)
 
     def test_db_signature(self) -> tuple[Any, ...]:
         settings_dict = self.connection.settings_dict

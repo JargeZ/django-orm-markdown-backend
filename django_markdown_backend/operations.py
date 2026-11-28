@@ -7,6 +7,7 @@ Values in the "database space" are Python objects (docs/spec/06-queries.md QRY-0
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import decimal
 import json
@@ -17,9 +18,11 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 from django.db import transaction
 from django.db.backends.base.operations import BaseDatabaseOperations
+from django.db.models.expressions import Col
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 
+from django_markdown_backend.engine.values import MISSING
 from django_markdown_backend.storage.codec import JSON_NULL, to_db_datetime
 
 if TYPE_CHECKING:
@@ -130,7 +133,7 @@ class DatabaseOperations(BaseDatabaseOperations):
         if value is None or not isinstance(value, datetime.time):
             return value
         if timezone.is_aware(value):
-            raise ValueError("Django does not support timezone-aware times.")
+            raise ValueError("The markdown backend does not support timezone-aware times.")
         return value
 
     def adapt_durationfield_value(self, value: Any) -> Any:
@@ -144,7 +147,12 @@ class DatabaseOperations(BaseDatabaseOperations):
         number = value if isinstance(value, decimal.Decimal) else decimal.Decimal(str(value))
         if decimal_places is not None and number.is_finite():
             context = decimal.Context(prec=max_digits) if max_digits else decimal.getcontext()
-            number = number.quantize(decimal.Decimal(1).scaleb(-decimal_places), context=context)
+            # A value wider than max_digits stays as it is (like SQLite); lookups with it
+            # simply match nothing.
+            with contextlib.suppress(decimal.InvalidOperation):
+                number = number.quantize(
+                    decimal.Decimal(1).scaleb(-decimal_places), context=context
+                )
         return number
 
     def adapt_ipaddressfield_value(self, value: Any) -> Any:
@@ -236,9 +244,12 @@ def _convert_decimal(value: Any, expression: Any, connection: Any) -> Any:
             value = decimal.Decimal(str(value))
         except decimal.InvalidOperation:
             return value
+    # Like the SQLite backend: only plain columns are quantized to the field's places;
+    # computed values (aggregates, functions) keep their precision.
     places = getattr(expression.output_field, "decimal_places", None)
-    if places is not None and value.is_finite():
-        value = value.quantize(decimal.Decimal(1).scaleb(-places))
+    if places is not None and isinstance(expression, Col):
+        with contextlib.suppress(decimal.InvalidOperation):
+            value = value.quantize(decimal.Decimal(1).scaleb(-places))
     return value
 
 
@@ -268,7 +279,7 @@ def _convert_integer(value: Any, expression: Any, connection: Any) -> Any:
 
 def _convert_json(value: Any, expression: Any, connection: Any) -> Any:
     # JSONField.from_db_value() expects JSON text, like from an SQL driver.
-    if value is None:
+    if value is None or value is MISSING:
         return None
     if value is JSON_NULL:
         return "null"

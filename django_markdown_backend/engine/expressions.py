@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import json
 import operator
+import os
 import re
+import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -43,6 +46,7 @@ from django.db.models.fields import tuple_lookups
 from django.db.models.sql.compiler import PositionRef
 from django.db.models.sql.query import Query
 from django.db.models.sql.where import AND, OR, XOR, ExtraWhere, NothingNode, WhereNode
+from django.utils.deprecation import RemovedInDjango70Warning, django_file_prefixes
 
 from django_markdown_backend.engine.values import (
     MISSING,
@@ -303,7 +307,10 @@ handles(
 
 @handles(ResolvedOuterRef)
 def _outer_ref(ec: ExpressionCompiler, expression: Any) -> Evaluator:
-    raise NotSupportedError(f"Unresolved outer reference {expression.name!r}.")
+    raise ValueError(
+        "This queryset contains a reference to an outer query and may only be used in a "
+        "subquery."
+    )
 
 
 # ---------------------------------------------------------------------- WHERE
@@ -412,6 +419,11 @@ _CONNECTORS: dict[str, Callable[[Any, Any], Any]] = {
 
 
 def _numeric_pair(a: Any, b: Any) -> tuple[Any, Any]:
+    # timedelta arithmetic takes int/float factors only
+    if isinstance(a, datetime.timedelta) and isinstance(b, decimal.Decimal):
+        return a, float(b)
+    if isinstance(b, datetime.timedelta) and isinstance(a, decimal.Decimal):
+        return float(a), b
     if isinstance(a, decimal.Decimal) and isinstance(b, float):
         return a, decimal.Decimal(repr(b))
     if isinstance(a, float) and isinstance(b, decimal.Decimal):
@@ -547,11 +559,11 @@ def _pattern(
     def apply(lhs: Any, rhs: Any) -> Truth:
         if is_null(lhs) or is_null(rhs):
             return None
-        left = lhs.hex if uuid_text and hasattr(lhs, "hex") else as_text(lhs)
+        # UUIDs are stored in their hyphenated form (has_native_uuid_field): text lookups see
+        # "550e8400-e29b-...", like the cast to text of a native UUID column in PostgreSQL.
+        left = str(lhs) if uuid_text and hasattr(lhs, "hex") else as_text(lhs)
         right = as_text(rhs)
         assert left is not None and right is not None
-        if uuid_text:
-            right = right.replace("-", "")
         if fold:
             left, right = left.casefold(), right.casefold()
         return test(left, right)
@@ -632,12 +644,46 @@ def _lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     return lambda scope: apply(lhs(scope), rhs(scope))
 
 
+def _json_key(value: Any) -> Any:
+    """Membership key of a JSON value: [] is not {}, true is not 1, 1 is 1.0."""
+
+    def normal(item: Any) -> Any:
+        if isinstance(item, float) and item.is_integer():
+            return int(item)
+        if isinstance(item, dict):
+            return {key: normal(v) for key, v in item.items()}
+        if isinstance(item, list):
+            return [normal(v) for v in item]
+        return item
+
+    if value is JSON_NULL:
+        return "null"
+    return json.dumps(normal(value), sort_keys=True, default=str)
+
+
 @handles(lookups.In)
 def _in_lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    db_rhs = getattr(lookup.rhs, "_db", None)
+    if db_rhs is not None and db_rhs != ec.connection.alias:
+        raise ValueError(
+            "Subqueries aren't allowed across different databases. Force the inner query to "
+            "be evaluated using `list(inner_query)`."
+        )
     if type(lookup.lhs).__name__ == "MultiColSource":
         raise NotSupportedError("Lookups on composite fields are not supported.")
     lhs = ec.compile(lookup.lhs)
     rhs = _rhs_evaluator(ec, lookup)
+    if isinstance(getattr(lookup.lhs, "output_field", None), JSONField):
+        json_values = rhs
+
+        def json_member(scope: Scope) -> Truth:
+            left = lhs(scope)
+            if is_null(left):
+                return None
+            wanted = {_json_key(v) for v in json_values(scope) if v is not None}
+            return _json_key(left) in wanted
+
+        return json_member
     memo: list[Any] = [None, None]  # [values object, membership set or None]
 
     def evaluate(scope: Scope) -> Truth:
@@ -664,6 +710,8 @@ def _in_lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
 
 @handles(lookups.IsNull)
 def _isnull(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    if not isinstance(lookup.rhs, bool):
+        raise ValueError("The QuerySet value for an isnull lookup must be True or False.")
     lhs = ec.compile(lookup.lhs)
     wanted = bool(lookup.rhs)
     return lambda scope: is_null(lhs(scope)) == wanted
@@ -712,6 +760,16 @@ def _key_transform(ec: ExpressionCompiler, transform: Any) -> Evaluator:
     return evaluate
 
 
+@handles(json_fields.KeyTransformIExact)
+def _key_iexact(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    if lookup.rhs is None:
+        # Like Django: __iexact=None on a key is __exact=None (a JSON null value).
+        transform = json_fields.KeyTransform(lookup.lhs.key_name, lookup.lhs.lhs)
+        exact: Any = transform.get_lookup("exact")
+        return ec.compile(exact(transform, None))
+    return _lookup(ec, lookup)
+
+
 @handles(json_fields.KeyTextTransform)
 def _key_text_transform(ec: ExpressionCompiler, transform: Any) -> Evaluator:
     inner = _key_transform(ec, transform)
@@ -746,6 +804,14 @@ def json_equal(a: Any, b: Any) -> bool:
 
 @handles(json_fields.JSONExact)
 def _json_exact(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
+    if lookup.rhs is None and not isinstance(lookup.lhs, json_fields.KeyTransform):
+        warnings.warn(  # the deprecation JSONExact.process_rhs() emits in SQL backends
+            "Using None as the right-hand side of an exact lookup on JSONField to mean JSON "
+            "scalar 'null' is deprecated. Use JSONNull() instead (or use the __isnull lookup "
+            "if you meant SQL NULL).",
+            RemovedInDjango70Warning,
+            skip_file_prefixes=(*django_file_prefixes(), os.path.dirname(__file__)),
+        )
     lhs = ec.compile(lookup.lhs)
     rhs = _rhs_evaluator(ec, lookup)
 
@@ -813,10 +879,15 @@ def _has_key(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     base, prefix = _key_path(lookup.lhs)
     source = ec.compile(base)
     raw = lookup.rhs
-    if isinstance(lookup, json_fields.HasKeys):
-        paths = [[*prefix, str(item)] for item in raw]
-    else:
-        paths = [[*prefix, str(raw)]]
+    items = list(raw) if isinstance(lookup, json_fields.HasKeys) else [raw]
+    paths = []
+    for item in items:
+        if isinstance(item, json_fields.KeyTransform):
+            # has_key=KeyTransform(...)/F("value__a__b") names a path, like in SQL.
+            _base, keys = _key_path(item)
+            paths.append([*prefix, *keys])
+        else:
+            paths.append([*prefix, str(item)])
     need_all = type(lookup) is json_fields.HasKeys
     combine = all if need_all else any
 

@@ -511,6 +511,8 @@ def _sql_function(ec: ExpressionCompiler, expression: Any) -> Evaluator | None:
         return None
     name = expression.extra.get("function", expression.function)
     template = expression.extra.get("template", expression.template)
+    if isinstance(template, str) and template.strip().upper() == "NULL":
+        return constant(None)  # a transform rendered as the NULL literal
     if not isinstance(name, str) or template != Func.template:
         return None
     if name.upper() in ("COALESCE", "NULLIF", "CONCAT", "GREATEST", "LEAST"):

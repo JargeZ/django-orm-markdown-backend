@@ -93,12 +93,23 @@ class ConstraintChecker:
                     )
                 )
         self.pk_column = pk.column if pk is not None else None
+        self.positive = [
+            column_of(f)
+            for f in opts.local_concrete_fields
+            if f.get_internal_type()
+            in ("PositiveIntegerField", "PositiveBigIntegerField", "PositiveSmallIntegerField")
+        ]
         self._context = ExecutionContext(connection)
 
     def _scope(self, row: Row) -> Scope:
         return Scope(self._context, {self.alias: row})
 
     def check_row(self, row: Row) -> None:
+        # Positive*Field columns carry "CHECK (col >= 0)" in SQL backends.
+        for column in self.positive:
+            value = row.get(column)
+            if value is not None and value < 0:
+                raise IntegrityError(f"CHECK constraint failed: {column}")
         for field in self.not_null:
             column = column_of(field)
             if column == self.pk_column:

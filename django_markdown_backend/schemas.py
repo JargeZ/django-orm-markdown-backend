@@ -9,6 +9,7 @@ from django.db.models import Field, Model
 from django_markdown_backend.fields import MarkdownField
 from django_markdown_backend.storage.codec import (
     INTEGER_TYPES,
+    RESERVED_COLUMN_PREFIXES,
     TEXT_TYPES,
     ModelCodec,
     encode_value,
@@ -111,7 +112,8 @@ def model_schema(
     properties = {
         slot.column: column_schema(slot.field, connection)
         for slot in codec.frontmatter_slots
-        if slot.column not in excluded
+        # iwe hides reserved-prefix keys (`_order`, ...) from schemas (IWE reference).
+        if slot.column not in excluded and not slot.column.startswith(RESERVED_COLUMN_PREFIXES)
     }
     frontmatter: dict[str, Any] = {
         "type": "object",

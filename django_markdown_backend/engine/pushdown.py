@@ -54,6 +54,11 @@ def _unambiguous_text(value: str) -> bool:
     return True
 
 
+def _unaddressable(column: str) -> bool:
+    """iwe filter paths split on "." and reject "$"-prefixed names."""
+    return "." in column or column.startswith("$")
+
+
 def _scalar(slot: Slot, value: Any) -> Any:
     """The JSON value iwe compares for ``value``, or raise ``ValueError``."""
     kind = storage_type(slot.field)
@@ -151,14 +156,14 @@ class Translator:
         if slot is None:
             return None
         if isinstance(lookup, lookups.IsNull) and slot.kind == FRONTMATTER:
-            if "." in slot.column:
+            if _unaddressable(slot.column):
                 return None
             if lookup.rhs:
                 return {"$or": [{slot.column: None}, {slot.column: {"$exists": False}}]}
             return {"$and": [{slot.column: {"$exists": True}}, {slot.column: {"$ne": None}}]}
         if slot.kind == LINK and exact:
             return self._link(slot, self._values(lookup))
-        if slot.kind != FRONTMATTER or "." in slot.column:
+        if slot.kind != FRONTMATTER or _unaddressable(slot.column):
             return None
         if exact:
             values = [_scalar(slot, value) for value in self._values(lookup)]

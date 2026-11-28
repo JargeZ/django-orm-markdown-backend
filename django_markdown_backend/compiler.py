@@ -118,7 +118,7 @@ class SQLCompiler(compiler.SQLCompiler):
             self.prepare_plan()
         except EmptyResultSet:
             return _empty_result(result_type)
-        self.connection.validate_no_broken_transaction()
+        self.connection.begin_statement()
         started = time.monotonic()
         sql = None
         if self.connection.queries_logged:
@@ -189,7 +189,7 @@ class SQLInsertCompiler(compiler.SQLInsertCompiler, SQLCompiler):
                 {column_of(f): self._value(f, obj) for f in self.query.fields}
                 for obj in self.query.objs
             ]
-        connection.validate_no_broken_transaction()
+        connection.begin_statement()
         with (
             connection.wrap_database_errors,
             connection.logged(lambda: describe_sql(self)),
@@ -256,7 +256,7 @@ class SQLDeleteCompiler(compiler.SQLDeleteCompiler, SQLCompiler):
     def execute_sql(self, result_type: str | None = MULTI) -> Any:  # type: ignore[override]
         connection = self.connection
         model = self.query.model
-        connection.validate_no_broken_transaction()
+        connection.begin_statement()
         with (
             connection.wrap_database_errors,
             connection.logged(lambda: describe_sql(self)),
@@ -288,7 +288,7 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
             self._prepared = (
                 self._assignments(ExpressionCompiler(self)) if self.query.values else []
             )
-        self.connection.validate_no_broken_transaction()
+        self.connection.begin_statement()
         with self.connection.wrap_database_errors, self.connection.session.writing():
             started = time.monotonic()
             row_count = self._update()

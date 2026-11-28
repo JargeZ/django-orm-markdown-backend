@@ -45,7 +45,7 @@ class TableStore:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.iwe = session.iwe
-        self.workspace = Workspace(session.repository.path)
+        self.workspace = Workspace(session.repository.path, session.repository.journal)
 
     # ------------------------------------------------------------------ reads
     def documents(

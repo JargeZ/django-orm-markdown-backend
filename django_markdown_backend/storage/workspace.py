@@ -12,6 +12,8 @@ import tomlkit
 import yaml
 from tomlkit.items import Table
 
+from django_markdown_backend.storage.journal import Journal
+
 CONFIG_PATH = Path(".iwe") / "config.toml"
 SCHEMAS_DIR = Path(".iwe") / "schemas"
 SCHEMA_DIALECT = "https://document-schema.org/draft/2026-06/schema"
@@ -44,8 +46,15 @@ def table_glob(table: str) -> str:
 class Workspace:
     """Reads and writes the backend-owned iwe files of one working tree."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, journal: Journal | None = None) -> None:
         self.root = root
+        self.journal = journal
+
+    def _write(self, path: Path, text: str) -> None:
+        if self.journal is not None:
+            self.journal.save(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
     @property
     def config_file(self) -> Path:
@@ -59,8 +68,7 @@ class Workspace:
         """Create the default config if it is missing. Return True when it was created."""
         if self.config_file.exists():
             return False
-        self.config_file.parent.mkdir(parents=True, exist_ok=True)
-        self.config_file.write_text(DEFAULT_CONFIG, encoding="utf-8")
+        self._write(self.config_file, DEFAULT_CONFIG)
         return True
 
     def _load(self) -> tomlkit.TOMLDocument:
@@ -68,7 +76,7 @@ class Workspace:
         return tomlkit.parse(self.config_file.read_text(encoding="utf-8"))
 
     def _save(self, document: tomlkit.TOMLDocument) -> None:
-        self.config_file.write_text(tomlkit.dumps(document), encoding="utf-8")
+        self._write(self.config_file, tomlkit.dumps(document))
 
     def bound_tables(self) -> list[str]:
         """Tables that have a backend schema binding (MIG-005)."""
@@ -89,9 +97,8 @@ class Workspace:
     # ------------------------------------------------------------------ schemas
     def write_schema(self, table: str, schema: dict[str, Any]) -> None:
         path = self.schema_file(table)
-        path.parent.mkdir(parents=True, exist_ok=True)
         text = yaml.safe_dump(schema, allow_unicode=True, sort_keys=False, width=100)
-        path.write_text(text, encoding="utf-8")
+        self._write(path, text)
         document = self._load()
         schemas = document.get("schemas")
         if not isinstance(schemas, Table):
@@ -105,6 +112,8 @@ class Workspace:
     def remove_schema(self, table: str) -> None:
         path = self.schema_file(table)
         if path.exists():
+            if self.journal is not None:
+                self.journal.save(path)
             path.unlink()
         if not self.config_file.exists():
             return

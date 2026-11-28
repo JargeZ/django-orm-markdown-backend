@@ -208,14 +208,13 @@ def test_m2m_through_rows_link_both_sides(stored: Any) -> None:
 # ---------------------------------------------------------------------- human edits
 
 
-def write(clone: Path, key: str, text: str) -> None:
-    path = clone / f"{key}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+@pytest.fixture
+def write(edit: Any) -> Any:
+    return lambda key, text: edit(f"{key}.md", text)
 
 
 def test_foreign_frontmatter_keys_preamble_and_sections_survive_updates(
-    clone: Path, stored: Any
+    write: Any, stored: Any
 ) -> None:
     author = Author.objects.create(name="Ann")
     record = Record.objects.create(name="r", summary="s", author=author)
@@ -223,7 +222,7 @@ def test_foreign_frontmatter_keys_preamble_and_sections_survive_updates(
     edited = original.replace("---\n\n", "---\n\nA preamble by a human.\n\n", 1)
     edited = edited.replace("name: r\n", "aliases: [R]\nname: r\n")
     edited += "\n# Field legacy\n\nkept\n"
-    write(clone, f"testapp_record/{record.pk}", edited)
+    write(f"testapp_record/{record.pk}", edited)
     Record.objects.filter(pk=record.pk).update(name="renamed", summary="changed")
     text = stored(f"testapp_record/{record.pk}")
     meta = frontmatter(text)
@@ -234,7 +233,7 @@ def test_foreign_frontmatter_keys_preamble_and_sections_survive_updates(
     assert "# Field summary\n\nchanged" in text
 
 
-def test_human_written_relation_forms(clone: Path) -> None:
+def test_human_written_relation_forms(write: Any) -> None:
     ann = Author.objects.create(name="Ann")
     for number, link in enumerate(
         [
@@ -246,7 +245,6 @@ def test_human_written_relation_forms(clone: Path) -> None:
         start=10,
     ):
         write(
-            clone,
             f"testapp_record/{number}",
             f"---\nname: n{number}\n---\n\n# Field author\n\n{link}\n",
         )
@@ -259,17 +257,17 @@ def test_human_written_relation_forms(clone: Path) -> None:
     assert Record.objects.get(pk=12).author == ann
 
 
-def test_link_to_another_table_is_a_data_error(clone: Path) -> None:
-    write(clone, "testapp_record/5", "---\n{}\n---\n\n# Field author\n\n[[testapp_tag/news]]\n")
+def test_link_to_another_table_is_a_data_error(write: Any) -> None:
+    write("testapp_record/5", "---\n{}\n---\n\n# Field author\n\n[[testapp_tag/news]]\n")
     with pytest.raises(DataError, match="author_id"), transaction.atomic(using="markdown"):
         list(Record.objects.all())
 
 
-def test_missing_column_reads_as_null_and_bad_values_fail(clone: Path) -> None:
-    write(clone, "testapp_record/7", "---\nname: only\n---\n")
+def test_missing_column_reads_as_null_and_bad_values_fail(write: Any) -> None:
+    write("testapp_record/7", "---\nname: only\n---\n")
     record = Record.objects.get(pk=7)
     assert record.amount is None and record.summary is None and record.data is None
-    write(clone, "testapp_record/8", "---\namount: many\n---\n")
+    write("testapp_record/8", "---\namount: many\n---\n")
     with (
         pytest.raises(DataError, match="testapp_record/8: amount"),
         transaction.atomic(using="markdown"),
@@ -277,14 +275,14 @@ def test_missing_column_reads_as_null_and_bad_values_fail(clone: Path) -> None:
         list(Record.objects.all())
 
 
-def test_non_canonical_file_name_is_a_data_error(clone: Path) -> None:
-    write(clone, "testapp_record/007", "---\nname: x\n---\n")
+def test_non_canonical_file_name_is_a_data_error(write: Any) -> None:
+    write("testapp_record/007", "---\nname: x\n---\n")
     with pytest.raises(DataError, match="canonical"), transaction.atomic(using="markdown"):
         list(Record.objects.all())
 
 
-def test_documents_in_subdirectories_are_not_rows(clone: Path) -> None:
-    write(clone, "testapp_record/archive/1", "---\nname: x\n---\n")
+def test_documents_in_subdirectories_are_not_rows(write: Any) -> None:
+    write("testapp_record/archive/1", "---\nname: x\n---\n")
     assert Record.objects.count() == 0
 
 

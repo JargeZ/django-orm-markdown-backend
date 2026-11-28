@@ -119,7 +119,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     can_introspect_check_constraints = False
     can_introspect_json_field = False
     can_introspect_materialized_views = False
-    can_clone_databases = False
+    can_clone_databases = True
     test_db_allows_multiple_connections = True
 
     # Django's own test suite (TST-007).

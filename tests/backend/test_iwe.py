@@ -68,14 +68,14 @@ def test_iwe_runs_in_the_workspace_even_inside_another_project(tmp_path: Path) -
 
 
 @pytest.mark.django_db(databases=["markdown"])
-def test_default_config_is_created_and_user_settings_kept(clone: Path) -> None:
+def test_default_config_is_created_and_user_settings_kept(clone: Path, edit: Any) -> None:
     config = clone / ".iwe" / "config.toml"
     text = config.read_text()
     assert "refs_extension" in text and "preserve_newlines = true" in text
     assert "[schemas.testapp_author]" in text
     document = tomlkit.parse(text)
     document["markdown"]["formatting"]["rule_token_count"] = 4
-    config.write_text("# my comment\n" + tomlkit.dumps(document))
+    edit(".iwe/config.toml", "# my comment\n" + tomlkit.dumps(document))
     Author.objects.create(name="A")
     with connections["markdown"].schema_editor() as editor:
         editor.create_model(Tag)  # rewrites the [schemas.*] binding

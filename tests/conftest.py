@@ -23,6 +23,24 @@ def clone(md: Any) -> Path:
 
 
 @pytest.fixture
+def edit(md: Any, clone: Path) -> Any:
+    """Change a file of the working clone like a person would, undone after the test.
+
+    The backend owns its clone (GIT-007); recording the edit in the journal lets the test
+    transaction roll it back with everything else.
+    """
+
+    def write(relative: str, text: str) -> Path:
+        path = clone / relative
+        md.session.journal.save(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    return write
+
+
+@pytest.fixture
 def stored(clone: Path) -> Any:
     """Read the stored text of a document by key (``testapp_author/1``)."""
 

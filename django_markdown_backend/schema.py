@@ -69,7 +69,8 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
 
     @property
     def _workspace(self) -> Workspace:
-        return Workspace(self.connection.session.repository.path)
+        session = self.connection.session
+        return Workspace(session.repository.path, session.repository.journal)
 
     def _write_schema(self, model: type[Model], table: str | None = None, **kwargs: Any) -> None:
         schema = model_schema(model, self.connection, **kwargs)
@@ -218,14 +219,6 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             return None
 
         self._rewrite(table, change)
-
-    def _field_should_be_altered(self, old_field: Any, new_field: Any, ignore: Any = None) -> bool:
-        # Sections are named after the field, so a rename matters even with a fixed column.
-        if old_field.name != new_field.name and (
-            self._slot(old_field).in_body or self._slot(new_field).in_body
-        ):
-            return True
-        return bool(super()._field_should_be_altered(old_field, new_field, ignore))  # type: ignore[misc]
 
     def _alter_field(
         self,

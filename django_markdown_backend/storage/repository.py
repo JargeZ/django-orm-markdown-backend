@@ -30,6 +30,8 @@ from dulwich.porcelain import DivergedBranches
 from dulwich.refs import Ref
 from dulwich.repo import Repo
 
+from django_markdown_backend.storage.journal import Journal
+
 try:  # pragma: no cover - platform dependent
     import fcntl
 except ImportError:  # pragma: no cover - Windows has no flock
@@ -165,6 +167,7 @@ class Repository:
         self.path = config.clone_path
         self.lock = RepositoryLock(self.path.with_name(self.path.name + ".lock"))
         self._ready = False
+        self.journal = Journal(self.path)
         self._last_fetch = float("-inf")
         self._branch: bytes | None = None
 

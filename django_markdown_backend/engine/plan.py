@@ -6,6 +6,7 @@ it over rows read through iwe (docs/spec/06-queries.md).
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -24,7 +25,7 @@ from django_markdown_backend.engine import functions as _functions  # noqa: F401
 from django_markdown_backend.engine.expressions import Evaluator, ExpressionCompiler
 from django_markdown_backend.engine.pushdown import iwe_filter
 from django_markdown_backend.engine.scope import ExecutionContext, Scope, model_for_table
-from django_markdown_backend.engine.values import equal3, hashable, row_key, sort_key
+from django_markdown_backend.engine.values import hashable, row_key, sort_key
 from django_markdown_backend.storage.codec import Row
 
 if TYPE_CHECKING:
@@ -209,7 +210,7 @@ class FilterPlan:
         index: dict[tuple[Any, ...], list[Row]] = {}
         rhs_columns = [rhs for _lhs, rhs in source.conditions]
         for row in rows:
-            key = tuple(hashable(row.get(column)) for column in rhs_columns)
+            key = tuple(_join_key(row.get(column)) for column in rhs_columns)
             index.setdefault(key, []).append(row)
         result = []
         for scope in scopes:
@@ -218,15 +219,7 @@ class FilterPlan:
             if parent is not None:
                 values = [parent.get(lhs) for lhs, _rhs in source.conditions]
                 if all(value is not None for value in values):
-                    candidates = index.get(tuple(hashable(v) for v in values), [])
-                    matches = [
-                        row
-                        for row in candidates
-                        if all(
-                            equal3(value, row.get(rhs)) is True
-                            for value, (_lhs, rhs) in zip(values, source.conditions, strict=True)
-                        )
-                    ]
+                    matches = list(index.get(tuple(_join_key(v) for v in values), []))
             if source.extra is not None:
                 extra = source.extra
                 matches = [
@@ -240,6 +233,23 @@ class FilterPlan:
             elif join.join_type != INNER:  # pragma: no cover - defensive
                 raise NotSupportedError(f"Join type {join.join_type!r} is not supported.")
         return result
+
+
+def _join_key(value: Any) -> Any:
+    """Join key: integers and UUIDs also match their text form.
+
+    A generic relation joins a text ``object_id`` to an integer or UUID primary key; SQL
+    backends compare them after a cast.
+    """
+    if isinstance(value, bool):
+        return ("v", value)
+    if isinstance(value, str):
+        return ("t", value)
+    if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
+        return ("t", str(int(value)))
+    if isinstance(value, uuid.UUID):
+        return ("t", str(value))
+    return ("v", hashable(value))
 
 
 # ---------------------------------------------------------------------- SELECT

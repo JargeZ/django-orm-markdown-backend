@@ -14,7 +14,7 @@ from django.db import OperationalError
 from django.db.transaction import TransactionManagementError
 
 from django_markdown_backend.storage.iwe import IweClient
-from django_markdown_backend.storage.repository import Repository, Snapshot
+from django_markdown_backend.storage.repository import Repository
 
 MAX_MESSAGE_LINES = 50
 
@@ -31,7 +31,7 @@ def commit_message(changes: list[str]) -> str:
 
 @dataclass
 class _Savepoint:
-    snapshot: Snapshot
+    mark: int  # position in the repository journal
     changes: int
 
 
@@ -44,7 +44,7 @@ class Session:
         self.autocommit = True
         self.closed = False
         self._in_transaction = False
-        self._snapshot: Snapshot | None = None
+        self.journal = repository.journal
         self._savepoints: dict[str, _Savepoint] = {}
         self._changes: list[str] = []
         self._depth = 0  # active read/write operations; nested ones join the outer one
@@ -65,18 +65,15 @@ class Session:
     def commit(self) -> None:
         if not self._in_transaction:
             return
-        assert self._snapshot is not None
         try:
-            self._commit_changes(self._snapshot)
+            self._commit_changes(0)
         finally:
             self._savepoints.clear()
-        self._snapshot = self.repository.snapshot()
 
     def rollback(self) -> None:
         if not self._in_transaction:
             return
-        assert self._snapshot is not None
-        self.repository.restore(self._snapshot)
+        self.journal.rollback(0)
         self._changes.clear()
         self._savepoints.clear()
 
@@ -91,15 +88,28 @@ class Session:
 
     # ------------------------------------------------------------------ savepoints
     def savepoint(self, sid: str) -> None:
-        self._savepoints[sid] = _Savepoint(self.repository.snapshot(), len(self._changes))
+        self._savepoints[sid] = _Savepoint(self.journal.mark(), len(self._changes))
+
+    def _get_savepoint(self, sid: str) -> _Savepoint:
+        try:
+            return self._savepoints[sid]
+        except KeyError:
+            raise OperationalError(f"no such savepoint: {sid}") from None
 
     def savepoint_rollback(self, sid: str) -> None:
-        savepoint = self._savepoints[sid]
-        self.repository.restore(savepoint.snapshot)
+        savepoint = self._get_savepoint(sid)
+        self.journal.rollback(savepoint.mark)
         del self._changes[savepoint.changes :]
+        names = list(self._savepoints)
+        for name in names[names.index(sid) + 1 :]:  # later savepoints are destroyed
+            del self._savepoints[name]
 
     def savepoint_commit(self, sid: str) -> None:
-        self._savepoints.pop(sid, None)
+        """RELEASE SAVEPOINT: the savepoint and the ones created after it go away."""
+        self._get_savepoint(sid)
+        names = list(self._savepoints)
+        for name in names[names.index(sid) :]:
+            del self._savepoints[name]
 
     # ------------------------------------------------------------------ operations
     @contextlib.contextmanager
@@ -134,25 +144,25 @@ class Session:
             if self.autocommit:
                 with self.repository.lock.held():
                     self.repository.fetch()
-                    snapshot = self.repository.snapshot()
+                    self.journal.forget()
                     self._changes.clear()
                     try:
                         yield
-                        self._commit_changes(snapshot)
+                        self._commit_changes(0)
                     except BaseException:
-                        self.repository.restore(snapshot)
+                        self.journal.rollback(0)
                         self._changes.clear()
                         raise
             else:
                 if not self._changes:
                     # The first write of a transaction starts from the remote state.
                     self._fetch_in_transaction()
-                snapshot = self.repository.snapshot()
+                journal_mark = self.journal.mark()
                 mark = len(self._changes)
                 try:
                     yield
                 except BaseException:
-                    self.repository.restore(snapshot)
+                    self.journal.rollback(journal_mark)
                     del self._changes[mark:]
                     raise
         finally:
@@ -170,14 +180,8 @@ class Session:
             return self.repository.fetch()
 
     def _fetch_in_transaction(self) -> bool:
-        changed = self.repository.fetch()
-        if changed:
-            # Nothing was written yet, so every snapshot equals the old state; move them all.
-            snapshot = self.repository.snapshot()
-            self._snapshot = snapshot
-            for savepoint in self._savepoints.values():
-                savepoint.snapshot = snapshot
-        return changed
+        # Nothing was written yet: the journal is empty and every savepoint is at mark 0.
+        return self.repository.fetch()
 
     def record(self, change: str) -> None:
         """Add an operation to the commit message of the current transaction."""
@@ -188,7 +192,7 @@ class Session:
         self.repository.lock.acquire()
         try:
             self.repository.fetch_if_due()
-            self._snapshot = self.repository.snapshot()
+            self.journal.forget()
         except BaseException:
             self.repository.lock.release()
             raise
@@ -198,18 +202,19 @@ class Session:
 
     def _end_transaction(self) -> None:
         self._in_transaction = False
-        self._snapshot = None
         self._savepoints.clear()
         self.repository.lock.release()
 
-    def _commit_changes(self, snapshot: Snapshot) -> None:
+    def _commit_changes(self, mark: int) -> None:
         if not self._changes:
+            self.journal.forget()
             return
         message = commit_message(self._changes)
         try:
             self.repository.commit_and_push(message)
         except OperationalError:
-            self.repository.restore(snapshot)
+            self.journal.rollback(mark)
             self._changes.clear()
             raise
         self._changes.clear()
+        self.journal.forget()

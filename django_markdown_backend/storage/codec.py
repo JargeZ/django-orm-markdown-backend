@@ -146,7 +146,10 @@ def encode_value(field_: Field[Any, Any], value: Any) -> Any:
             raise DataError(f"{field_.column}: non-finite float {number!r} cannot be stored")
         return number
     if kind == "DecimalField":
-        return str(value)
+        decimal_value = (
+            value if isinstance(value, decimal.Decimal) else decimal.Decimal(str(value))
+        )
+        return format(decimal_value, "f")  # never an exponent: '1E+24' breaks the schema pattern
     if kind == "DateTimeField":
         if not isinstance(value, datetime.datetime):
             raise DataError(f"{field_.column}: expected datetime, got {value!r}")
@@ -346,11 +349,23 @@ def _link_target(field_: Field[Any, Any], alias: str) -> type[Model] | None:
     return target  # type: ignore[no-any-return]
 
 
+def section_name(field_: Field[Any, Any]) -> str:
+    """Name of a field's body section: its column, for relations without ``_id`` (FMT-011).
+
+    By default this is the field name. Storage follows the column, like in SQL: models that
+    share a table through ``db_column`` (unmanaged models) see the same sections.
+    """
+    column = column_of(field_)
+    if field_.is_relation and column.endswith("_id"):
+        return column[: -len("_id")]
+    return column
+
+
 def slot_for(field_: Field[Any, Any], alias: str) -> Slot:
     from django_markdown_backend.fields import MarkdownField, YAMLField
 
     column = column_of(field_)
-    name = field_.name
+    name = section_name(field_)
     target = _link_target(field_, alias)
     if target is not None:
         return Slot(field_, LINK, column, name, target)

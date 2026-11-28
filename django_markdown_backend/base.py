@@ -191,7 +191,12 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def get_new_connection(self, conn_params: dict[str, Any]) -> Session:
         repository = get_repository(conn_params["config"])
-        iwe = IweClient(conn_params["iwe_binary"], repository.path, conn_params["timeout"])
+        iwe = IweClient(
+            conn_params["iwe_binary"],
+            repository.path,
+            conn_params["timeout"],
+            journal=repository.journal,
+        )
         iwe.check_version()
         repository.ensure_ready()
         return Session(repository, iwe)
@@ -229,6 +234,12 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def is_usable(self) -> bool:
         return self.connection is not None and not self.connection.closed
+
+    def begin_statement(self) -> None:
+        """What ``cursor()`` does before a statement in SQL backends: connect, then refuse
+        to run inside a broken transaction."""
+        self.ensure_connection()
+        self.validate_no_broken_transaction()
 
     # ------------------------------------------------------------------ query log
     @contextlib.contextmanager

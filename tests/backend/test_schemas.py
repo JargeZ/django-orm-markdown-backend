@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -72,13 +73,12 @@ def test_body_schema_is_checked() -> None:
         Note.objects.create(title="bad", content="# One\n\n# Two")
 
 
-def test_markdown_validate_command(clone: Path) -> None:
+def test_markdown_validate_command(edit: Any) -> None:
     Record.objects.create(name="r")
     out = StringIO()
     call_command("markdown_validate", database="markdown", stdout=out)
     assert "All documents match" in out.getvalue()
-    (clone / "testapp_author").mkdir(exist_ok=True)
-    (clone / "testapp_author" / "99.md").write_text("---\nname: 5\n---\n")
+    edit("testapp_author/99.md", "---\nname: 5\n---\n")
     out = StringIO()
     with pytest.raises(CommandError):
         call_command("markdown_validate", database="markdown", stdout=out)
