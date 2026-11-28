@@ -33,8 +33,8 @@ from django.utils.duration import duration_iso_string
 from django_markdown_backend.storage.document import (
     Body,
     code_block,
-    contains_field_heading,
     parse_body,
+    shift_headings,
     single_code_block,
 )
 from django_markdown_backend.storage.yaml_codec import TimestampText, dump_value, render_document
@@ -388,15 +388,6 @@ def is_plain_text(value: str) -> bool:
     return True
 
 
-def _check_text(slot: Slot, value: str) -> str:
-    if contains_field_heading(value):
-        raise DataError(
-            f"{slot.column}: a line of the form '# Field <name>' is reserved for field "
-            "headings and cannot be stored in a text field"
-        )
-    return value
-
-
 def _json_from_yaml(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(k): _json_from_yaml(v) for k, v in value.items()}
@@ -415,12 +406,12 @@ def encode_section(slot: Slot, value: Any, *, fence_text: bool = False) -> str |
         return None
     kind = slot.kind
     if kind == TEXT:
-        text = _check_text(slot, str(value))
+        text = str(value)
         if not fence_text and is_plain_text(text):
             return text
         return code_block(text, "text")
     if kind == MARKDOWN:
-        return _check_text(slot, str(value)).strip("\n")
+        return shift_headings(str(value).strip("\n"), +1)
     if kind in (JSON, YAML):
         data = None if value is JSON_NULL else value
         if kind == JSON:
@@ -462,7 +453,7 @@ def decode_section(slot: Slot, content: str | None, document_key: str = "") -> A
         block = single_code_block(content)
         return block.content if block is not None and block.info == "text" else content
     if kind == MARKDOWN:
-        return content
+        return shift_headings(content, -1)
     if content == "":
         return None
     try:

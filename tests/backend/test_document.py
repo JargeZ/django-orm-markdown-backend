@@ -16,7 +16,9 @@ from django_markdown_backend.storage.document import (
 
 
 def test_parse_sections_and_preamble() -> None:
-    body = parse_body("Intro text\n\n# Field a\n\nA text\n\n## Sub\n\nmore\n\n# Field b\n\n# Field c\n\nC\n")
+    body = parse_body(
+        "Intro text\n\n# Field a\n\nA text\n\n## Sub\n\nmore\n\n# Field b\n\n# Field c\n\nC\n"
+    )
     assert body.preamble == "Intro text"
     assert body.sections == [("a", "A text\n\n## Sub\n\nmore"), ("b", ""), ("c", "C")]
 

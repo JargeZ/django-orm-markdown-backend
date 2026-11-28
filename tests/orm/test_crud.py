@@ -218,7 +218,7 @@ def test_date_time_binary_and_duration_round_trip() -> None:
     assert fresh.day == datetime.date(2026, 11, 28)
     assert fresh.starts == datetime.time(10, 30)
     assert fresh.duration == datetime.timedelta(hours=1, minutes=30, microseconds=5)
-    assert bytes(fresh.payload) == b"\x00\x01binary\xff"
+    assert fresh.payload is not None and bytes(fresh.payload) == b"\x00\x01binary\xff"
     assert fresh.notes == "Line one\nLine two"
 
 
@@ -251,9 +251,8 @@ def test_dates_and_datetimes() -> None:
         datetime.date(1990, 1, 1),
         datetime.date(1991, 1, 1),
     ]
-    assert list(Author.objects.dates("birth_date", "month", order="DESC"))[0] == datetime.date(
-        1991, 1, 1
-    )
+    newest = next(iter(Author.objects.dates("birth_date", "month", order="DESC")))
+    assert newest == datetime.date(1991, 1, 1)
     when = timezone.make_aware(datetime.datetime(2026, 1, 1, 23, 30))
     Event.objects.create(name="e", when=when)
     days = list(Event.objects.datetimes("when", "day"))

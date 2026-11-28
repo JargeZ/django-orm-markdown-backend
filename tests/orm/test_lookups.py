@@ -18,13 +18,23 @@ pytestmark = pytest.mark.django_db(databases=["markdown"])
 def authors() -> list[Author]:
     return [
         Author.objects.create(
-            name="Alice", email="alice@example.com", rating=5, score=4.5, birth_date=datetime.date(1990, 3, 15)
+            name="Alice",
+            email="alice@example.com",
+            rating=5,
+            score=4.5,
+            birth_date=datetime.date(1990, 3, 15),
         ),
         Author.objects.create(name="bob", email="", rating=3, score=None, birth_date=None),
         Author.objects.create(
-            name="Carol", email="carol@test.org", rating=3, score=2.0, birth_date=datetime.date(1985, 12, 1)
+            name="Carol",
+            email="carol@test.org",
+            rating=3,
+            score=2.0,
+            birth_date=datetime.date(1985, 12, 1),
         ),
-        Author.objects.create(name="Дмитрий", rating=0, score=-1.0, balance=decimal.Decimal("10.25")),
+        Author.objects.create(
+            name="Дмитрий", rating=0, score=-1.0, balance=decimal.Decimal("10.25")
+        ),
     ]
 
 
@@ -37,7 +47,10 @@ def test_exact_iexact_and_in(authors: list[Author]) -> None:
     assert names(Author.objects.filter(name__iexact="BOB")) == ["bob"]
     assert names(Author.objects.filter(name__in=["Alice", "Carol", "nobody"])) == ["Alice", "Carol"]
     assert names(Author.objects.filter(rating__in=[])) == []
-    assert names(Author.objects.filter(pk__in=[authors[0].pk, authors[3].pk])) == ["Alice", "Дмитрий"]
+    assert names(Author.objects.filter(pk__in=[authors[0].pk, authors[3].pk])) == [
+        "Alice",
+        "Дмитрий",
+    ]
 
 
 def test_comparisons_and_range(authors: list[Author]) -> None:
@@ -131,7 +144,9 @@ def test_uuid_lookups() -> None:
 
 
 def test_json_lookups() -> None:
-    Author.objects.create(name="A", metadata={"lang": "ru", "tags": ["x", "y"], "n": 1, "nested": {"k": None}})
+    Author.objects.create(
+        name="A", metadata={"lang": "ru", "tags": ["x", "y"], "n": 1, "nested": {"k": None}}
+    )
     Author.objects.create(name="B", metadata={"lang": "en", "n": 2.5})
     Author.objects.create(name="C", metadata={})
     assert names(Author.objects.filter(metadata__lang="ru")) == ["A"]
@@ -141,7 +156,9 @@ def test_json_lookups() -> None:
     assert names(Author.objects.filter(metadata__has_keys=["lang", "tags"])) == ["A"]
     assert names(Author.objects.filter(metadata__has_any_keys=["tags", "n"])) == ["A", "B"]
     assert names(Author.objects.filter(metadata__contains={"lang": "en"})) == ["B"]
-    assert names(Author.objects.filter(metadata__contained_by={"lang": "en", "n": 2.5, "x": 1})) == ["B", "C"]
+    assert names(
+        Author.objects.filter(metadata__contained_by={"lang": "en", "n": 2.5, "x": 1})
+    ) == ["B", "C"]
     assert names(Author.objects.filter(metadata__nested__k=None)) == ["A"]
     assert names(Author.objects.filter(metadata__nested__k__isnull=True)) == ["B", "C"]
     assert names(Author.objects.filter(metadata__lang__icontains="R")) == ["A"]
@@ -167,7 +184,10 @@ def test_lookups_across_relations() -> None:
     Article.objects.create(title="Second", author=bob)
     first.tags.add(news)
     assert [a.title for a in Article.objects.filter(author__name="Ann")] == ["First"]
-    assert [a.title for a in Article.objects.filter(author__rating__gte=1).order_by("title")] == ["First", "Second"]
+    assert [a.title for a in Article.objects.filter(author__rating__gte=1).order_by("title")] == [
+        "First",
+        "Second",
+    ]
     assert [a.title for a in Article.objects.filter(editor__isnull=True)] == ["Second"]
     assert [a.title for a in Article.objects.filter(tags__title__startswith="Ne")] == ["First"]
     assert names(Author.objects.filter(articles__title="Second")) == ["Bob"]

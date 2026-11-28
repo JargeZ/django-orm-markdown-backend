@@ -7,6 +7,8 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import DEFAULT_DB_ALIAS, connections
 
+from django_markdown_backend.storage.iwe import violation_lines
+
 
 class Command(BaseCommand):
     help = "Validate the documents of a markdown database against their iwe schemas."
@@ -21,12 +23,9 @@ class Command(BaseCommand):
         session = connection.session  # type: ignore[attr-defined]
         with session.reading():
             reports = session.iwe.validate()
-        count = 0
-        for report in reports:
-            for violation in report.get("violations", []):
-                count += 1
-                path = [str(report.get("key")), *map(str, violation.get("breadcrumb") or [])]
-                self.stdout.write(f"{' › '.join(path)}: {violation.get('message')}")
-        if count:
-            raise CommandError(f"{count} schema violation(s) found.", returncode=1)
+        lines = violation_lines(reports)
+        for line in lines:
+            self.stdout.write(line)
+        if lines:
+            raise CommandError(f"{len(lines)} schema violation(s) found.", returncode=1)
         self.stdout.write(self.style.SUCCESS("All documents match their schemas."))

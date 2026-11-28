@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from django.db import IntegrityError, transaction
 
@@ -12,15 +14,19 @@ pytestmark = pytest.mark.django_db(databases=["markdown"])
 
 def test_not_null() -> None:
     author = Author.objects.create(name="A")
-    with pytest.raises(IntegrityError, match="NOT NULL constraint failed: testapp_article.title"):
-        Article.objects.create(title=None, author=author)
+    with pytest.raises(
+        IntegrityError, match=re.escape("NOT NULL constraint failed: testapp_article.title")
+    ):
+        Article.objects.create(title=None, author=author)  # type: ignore[misc]
     with pytest.raises(IntegrityError, match="NOT NULL"):
-        Article.objects.create(title="x", author_id=None)
+        Article.objects.create(title="x", author_id=None)  # type: ignore[misc]
 
 
 def test_unique_field_on_insert_and_update() -> None:
     Author.objects.create(name="A")
-    with pytest.raises(IntegrityError, match="UNIQUE constraint failed: testapp_author.name"):
+    with pytest.raises(
+        IntegrityError, match=re.escape("UNIQUE constraint failed: testapp_author.name")
+    ):
         Author.objects.create(name="A")
     b = Author.objects.create(name="B")
     with pytest.raises(IntegrityError):
@@ -40,7 +46,9 @@ def test_unique_within_one_statement() -> None:
 
 def test_duplicate_primary_key() -> None:
     Tag.objects.create(slug="news", title="News")
-    with pytest.raises(IntegrityError, match="UNIQUE constraint failed: testapp_tag.slug"):
+    with pytest.raises(
+        IntegrityError, match=re.escape("UNIQUE constraint failed: testapp_tag.slug")
+    ):
         Tag.objects.create(slug="news", title="Other")
     assert Tag.objects.get(pk="news").title == "News"
 
@@ -48,7 +56,7 @@ def test_duplicate_primary_key() -> None:
 def test_unique_together_and_conditional_unique() -> None:
     Stock.objects.create(code="A", region="eu", label="L1")
     Stock.objects.create(code="A", region="us")
-    with pytest.raises(IntegrityError, match="testapp_stock.code, testapp_stock.region"):
+    with pytest.raises(IntegrityError, match=re.escape("testapp_stock.code, testapp_stock.region")):
         Stock.objects.create(code="A", region="eu")
     # unique_active_label: the label must be unique among active rows only
     Stock.objects.create(code="B", region="eu", label="L1", active=False)

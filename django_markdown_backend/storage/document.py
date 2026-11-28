@@ -186,3 +186,42 @@ def single_code_block(section: str) -> CodeBlock | None:
             return None
     info = opened.group("info").split(maxsplit=1)
     return CodeBlock(info[0] if info else "", "\n".join(lines[1:-1]))
+
+
+# ---------------------------------------------------------------------- heading levels
+
+_ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?=[ \t]|$)(.*)$")
+_SETEXT_H1 = re.compile(r"^ {0,3}=+[ \t]*$")
+
+
+def shift_headings(text: str, delta: int) -> str:
+    """Move every heading outside code blocks by ``delta`` levels (FMT-007).
+
+    Markdown sections are stored one level below their field heading, so that field
+    headings are the only level-1 headings of a body. Levels stay within 1..6; a setext
+    level-1 heading is rewritten as an ATX heading first.
+    """
+    lines = text.split("\n")
+    out: list[str] = []
+    fence: str | None = None
+    for line in lines:
+        if fence is not None:
+            if _closes(line, fence):
+                fence = None
+            out.append(line)
+            continue
+        opened = _FENCE_OPEN.match(line)
+        if opened is not None and not (
+            opened.group("fence")[0] == "`" and "`" in opened.group("info")
+        ):
+            fence = opened.group("fence")
+            out.append(line)
+            continue
+        if _SETEXT_H1.match(line) and out and out[-1].strip() and not out[-1].startswith("#"):
+            line = "#" + " " + out.pop().strip()
+        heading = _ATX_HEADING.match(line)
+        if heading is not None:
+            level = min(6, max(1, len(heading.group(1)) + delta))
+            line = "#" * level + heading.group(2)
+        out.append(line)
+    return "\n".join(out)

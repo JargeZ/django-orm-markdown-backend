@@ -68,20 +68,44 @@ def library() -> dict[str, object]:
     p3 = Publisher.objects.create(name="Prentice Hall", num_awards=7)
     Publisher.objects.create(name="Jonno's House of Books", num_awards=0)
     b1 = Book.objects.create(
-        isbn="159059725", name="The Definitive Guide to Django", pages=447, rating=4.5,
-        price=decimal.Decimal("30.00"), contact=a1, publisher=p1, pubdate=datetime.date(2007, 12, 6),
+        isbn="159059725",
+        name="The Definitive Guide to Django",
+        pages=447,
+        rating=4.5,
+        price=decimal.Decimal("30.00"),
+        contact=a1,
+        publisher=p1,
+        pubdate=datetime.date(2007, 12, 6),
     )
     b2 = Book.objects.create(
-        isbn="067232959", name="Sams Teach Yourself Django in 24 Hours", pages=528, rating=3.0,
-        price=decimal.Decimal("23.09"), contact=a3, publisher=p2, pubdate=datetime.date(2008, 3, 3),
+        isbn="067232959",
+        name="Sams Teach Yourself Django in 24 Hours",
+        pages=528,
+        rating=3.0,
+        price=decimal.Decimal("23.09"),
+        contact=a3,
+        publisher=p2,
+        pubdate=datetime.date(2008, 3, 3),
     )
     b3 = Book.objects.create(
-        isbn="159059996", name="Practical Django Projects", pages=300, rating=4.0,
-        price=decimal.Decimal("29.69"), contact=a4, publisher=p1, pubdate=datetime.date(2008, 6, 23),
+        isbn="159059996",
+        name="Practical Django Projects",
+        pages=300,
+        rating=4.0,
+        price=decimal.Decimal("29.69"),
+        contact=a4,
+        publisher=p1,
+        pubdate=datetime.date(2008, 6, 23),
     )
     b4 = Book.objects.create(
-        isbn="013235613", name="Python Web Development with Django", pages=350, rating=4.0,
-        price=decimal.Decimal("29.69"), contact=a2, publisher=p3, pubdate=datetime.date(2008, 11, 3),
+        isbn="013235613",
+        name="Python Web Development with Django",
+        pages=350,
+        rating=4.0,
+        price=decimal.Decimal("29.69"),
+        contact=a2,
+        publisher=p3,
+        pubdate=datetime.date(2008, 11, 3),
     )
     b1.authors.add(a1, a2)
     b2.authors.add(a3)
@@ -128,7 +152,9 @@ def test_single_aggregates(library: dict[str, object]) -> None:
 
 
 def test_statistical_aggregates(library: dict[str, object]) -> None:
-    result = Writer.objects.aggregate(sd=StdDev("age"), var=Variance("age"), sds=StdDev("age", sample=True))
+    result = Writer.objects.aggregate(
+        sd=StdDev("age"), var=Variance("age"), sds=StdDev("age", sample=True)
+    )
     assert result["var"] == pytest.approx(33.6875)
     assert result["sd"] == pytest.approx(5.8040, rel=1e-4)
     assert result["sds"] == pytest.approx(6.7020, rel=1e-4)
@@ -151,9 +177,9 @@ def test_annotate_counts(library: dict[str, object]) -> None:
         ("Sams", 1),
         ("Jonno's House of Books", 0),
     ]
-    assert list(Publisher.objects.annotate(n=Count("books")).filter(n=0).values_list("name", flat=True)) == [
-        "Jonno's House of Books"
-    ]
+    assert list(
+        Publisher.objects.annotate(n=Count("books")).filter(n=0).values_list("name", flat=True)
+    ) == ["Jonno's House of Books"]
 
 
 def test_annotate_aggregate_over_annotation(library: dict[str, object]) -> None:
@@ -162,7 +188,9 @@ def test_annotate_aggregate_over_annotation(library: dict[str, object]) -> None:
 
 
 def test_group_by_values(library: dict[str, object]) -> None:
-    rows = list(Book.objects.values("rating").annotate(n=Count("pk"), pages=Sum("pages")).order_by("rating"))
+    rows = list(
+        Book.objects.values("rating").annotate(n=Count("pk"), pages=Sum("pages")).order_by("rating")
+    )
     assert rows == [
         {"rating": 3.0, "n": 1, "pages": 528},
         {"rating": 4.0, "n": 2, "pages": 650},
@@ -193,7 +221,9 @@ def test_case_when(library: dict[str, object]) -> None:
     ).order_by("pages")
     assert [b.size for b in rows] == ["short", "medium", "medium", "long"]
     updated = Book.objects.update(
-        rating=Case(When(pages__gt=400, then=Value(5.0)), default=F("rating"), output_field=FloatField())
+        rating=Case(
+            When(pages__gt=400, then=Value(5.0)), default=F("rating"), output_field=FloatField()
+        )
     )
     assert updated == 4
     assert sorted(Book.objects.values_list("rating", flat=True)) == [4.0, 4.0, 5.0, 5.0]
@@ -201,7 +231,9 @@ def test_case_when(library: dict[str, object]) -> None:
 
 def test_conditional_aggregation(library: dict[str, object]) -> None:
     result = Book.objects.aggregate(
-        apress=Sum(Case(When(publisher__name="Apress", then=1), default=0, output_field=IntegerField()))
+        apress=Sum(
+            Case(When(publisher__name="Apress", then=1), default=0, output_field=IntegerField())
+        )
     )
     assert result == {"apress": 2}
 
@@ -258,7 +290,9 @@ def test_integer_division_and_division_by_zero(library: dict[str, object]) -> No
 
 
 def test_date_functions(library: dict[str, object]) -> None:
-    years = list(Book.objects.annotate(y=ExtractYear("pubdate")).values_list("y", flat=True).order_by("y"))
+    years = list(
+        Book.objects.annotate(y=ExtractYear("pubdate")).values_list("y", flat=True).order_by("y")
+    )
     assert years == [2007, 2008, 2008, 2008]
     months = Book.objects.annotate(m=TruncMonth("pubdate")).filter(m=datetime.date(2008, 3, 1))
     assert [b.isbn for b in months] == ["067232959"]

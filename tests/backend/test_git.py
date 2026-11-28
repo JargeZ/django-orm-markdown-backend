@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError
 from django.db.transaction import TransactionManagementError
 from dulwich import porcelain
+from dulwich.refs import Ref
 from dulwich.repo import Repo
 
 from django_markdown_backend.storage.codec import ModelCodec
@@ -21,7 +22,7 @@ from django_markdown_backend.storage.session import Session
 from django_markdown_backend.storage.tables import TableStore
 from tests.testapp.models import Tag
 
-IWE = settings.DATABASES["markdown"]["OPTIONS"]["IWE_BINARY"]
+IWE: str = settings.DATABASES["markdown"]["OPTIONS"]["IWE_BINARY"]  # type: ignore[index]
 CODEC = ModelCodec(Tag, "markdown")
 
 
@@ -60,7 +61,7 @@ def slugs(session: Session) -> list[str]:
 
 def commits(remote: Path, branch: bytes = b"master") -> list[str]:
     with Repo(str(remote)) as repo:
-        head = repo.refs[b"refs/heads/" + branch]
+        head = repo.refs[Ref(b"refs/heads/" + branch)]
         return [entry.commit.message.decode() for entry in repo.get_walker(include=[head])]
 
 
@@ -100,7 +101,10 @@ def test_writes_always_fetch_first(remote: Path, tmp_path: Path) -> None:
     write(first, "a")
     write(second, "b")  # fetches "a" first, so the push is a fast-forward
     assert slugs(second) == ["a", "b"]
-    assert [m.splitlines()[0] for m in commits(remote)] == ["create testapp_tag/b", "create testapp_tag/a"]
+    assert [m.splitlines()[0] for m in commits(remote)] == [
+        "create testapp_tag/b",
+        "create testapp_tag/a",
+    ]
 
 
 def test_transaction_is_one_commit_and_rollback_none(remote: Path, tmp_path: Path) -> None:
@@ -165,7 +169,7 @@ def test_push_false_keeps_commits_local(remote: Path, tmp_path: Path) -> None:
     session = connect(remote, tmp_path / "c1", push=False)
     write(session, "a")
     with Repo(str(remote)) as repo:
-        assert b"refs/heads/master" not in repo.refs
+        assert Ref(b"refs/heads/master") not in repo.refs.allkeys()
     with Repo(str(session.repository.path)) as clone:
         assert len(list(clone.get_walker())) == 1
 
@@ -207,7 +211,9 @@ def test_existing_branch_option(remote: Path, tmp_path: Path) -> None:
         connect(remote, tmp_path / "c2", branch="missing")
 
 
-def test_dulwich_does_not_print(remote: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+def test_dulwich_does_not_print(
+    remote: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     session = connect(remote, tmp_path / "c1")
     write(session, "a")
     session.fetch()

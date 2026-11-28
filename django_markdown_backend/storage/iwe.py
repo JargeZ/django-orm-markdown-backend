@@ -32,6 +32,19 @@ class IweError(DatabaseError):
     """Raised when an iwe command fails in a way that has no better Django exception."""
 
 
+BREADCRUMB = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
+
+
+def violation_lines(reports: list[dict[str, Any]]) -> list[str]:
+    """One line per violation of ``iwe schema validate``: key and path, then the message."""
+    lines = []
+    for report in reports:
+        for violation in report.get("violations", []):
+            path = [str(report.get("key")), *map(str, violation.get("breadcrumb") or [])]
+            lines.append(f"{BREADCRUMB.join(path)}: {violation.get('message')}")
+    return lines
+
+
 def key_filter(keys: Sequence[str]) -> dict[str, Any]:
     """Filter selecting exactly the given document keys."""
     return {"$key": {"$in": list(keys)}}
@@ -166,14 +179,9 @@ class IweClient:
         workspace on each call, so validating documents one by one is much slower.
         """
         reports = self.validate(keys)
-        if not reports:
-            return
-        lines = []
-        for report in reports:
-            for violation in report.get("violations", []):
-                path = [str(report.get("key")), *map(str, violation.get("breadcrumb") or [])]
-                lines.append(f"{' › '.join(path)}: {violation.get('message')}")
-        raise DataError("Document schema validation failed:\n" + "\n".join(lines))
+        if reports:
+            lines = violation_lines(reports)
+            raise DataError("Document schema validation failed:\n" + "\n".join(lines))
 
     def delete(self, keys: Sequence[str]) -> list[str]:
         """Delete documents and return every affected key (deleted and link-cleaned)."""

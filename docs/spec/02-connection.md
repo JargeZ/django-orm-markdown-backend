@@ -8,8 +8,8 @@
 
 - <a id="conn-001"></a>**CONN-001.** `NAME` — расположение git-репозитория:
   локальный путь (bare или обычный репозиторий), `file://`, `ssh://`, `git+ssh://`,
-  scp-форма `user@host:path`, `http://`, `https://`. Схема `ssh+git://` нормализуется в
-  `ssh://` (см. [референс](../references/git-and-filesystem/_index.md)). Пустой `NAME` —
+  scp-форма `user@host:path`, `http://`, `https://`. Схемы `ssh+git://` и `git+ssh://`
+  нормализуются в `ssh://` (см. [референс](../references/git-and-filesystem/_index.md)). Пустой `NAME` —
   `ImproperlyConfigured`.
 - <a id="conn-002"></a>**CONN-002.** Параметры `OPTIONS` (все необязательные):
 

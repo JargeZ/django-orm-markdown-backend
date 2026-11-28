@@ -122,7 +122,19 @@ def model_schema(
         "description": f"Django model {model._meta.label} (table {model._meta.db_table})",
         "frontmatter": frontmatter,
     }
-    for slot in codec.section_slots:
-        if isinstance(slot.field, MarkdownField) and slot.column not in excluded:
-            schema.update(slot.field.document_schema)
+    # A MarkdownField's document_schema describes its own section (SCH-003).
+    sections = [
+        {
+            "header": {"const": f"Field {slot.name}"},
+            "minContains": 0 if slot.field.null else 1,
+            "maxContains": 1,
+            **slot.field.document_schema,
+        }
+        for slot in codec.section_slots
+        if isinstance(slot.field, MarkdownField)
+        and slot.field.document_schema
+        and slot.column not in excluded
+    ]
+    if sections:
+        schema["sections"] = sections
     return schema

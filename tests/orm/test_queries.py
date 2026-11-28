@@ -41,7 +41,16 @@ def data() -> dict[str, object]:
     Comment.objects.create(article=a1, text="first", likes=3)
     Comment.objects.create(article=a1, text="second", likes=1)
     Comment.objects.create(article=a3, text="third", likes=0)
-    return {"ann": ann, "bob": bob, "cid": cid, "news": news, "tech": tech, "a1": a1, "a2": a2, "a3": a3}
+    return {
+        "ann": ann,
+        "bob": bob,
+        "cid": cid,
+        "news": news,
+        "tech": tech,
+        "a1": a1,
+        "a2": a2,
+        "a3": a3,
+    }
 
 
 def titles(queryset: object) -> list[str]:
@@ -60,13 +69,25 @@ def test_default_and_explicit_ordering(data: dict[str, object]) -> None:
 def test_nulls_ordering(data: dict[str, object]) -> None:
     assert [a.name for a in Author.objects.order_by("score")] == ["Bob", "Ann", "cid"]
     assert [a.name for a in Author.objects.order_by("-score")] == ["cid", "Ann", "Bob"]
-    assert [a.name for a in Author.objects.order_by(F("score").asc(nulls_last=True))] == ["Ann", "cid", "Bob"]
-    assert [a.name for a in Author.objects.order_by(F("score").desc(nulls_first=True))] == ["Bob", "cid", "Ann"]
+    assert [a.name for a in Author.objects.order_by(F("score").asc(nulls_last=True))] == [
+        "Ann",
+        "cid",
+        "Bob",
+    ]
+    assert [a.name for a in Author.objects.order_by(F("score").desc(nulls_first=True))] == [
+        "Bob",
+        "cid",
+        "Ann",
+    ]
 
 
 def test_ordering_by_related_fields(data: dict[str, object]) -> None:
     assert titles(Article.objects.order_by("author__name", "-views")) == ["Alpha", "Beta", "Gamma"]
-    assert titles(Article.objects.order_by("-author__rating", "title")) == ["Alpha", "Beta", "Gamma"]
+    assert titles(Article.objects.order_by("-author__rating", "title")) == [
+        "Alpha",
+        "Beta",
+        "Gamma",
+    ]
     assert titles(Article.objects.order_by("editor__name", "title")) == ["Alpha", "Gamma", "Beta"]
 
 
@@ -98,7 +119,9 @@ def test_chained_filters_on_multivalued_relations(data: dict[str, object]) -> No
 
 def test_select_related_and_prefetch_related(data: dict[str, object]) -> None:
     article = Article.objects.select_related("author", "editor").get(title="Beta")
-    assert article.author.name == "Ann" and article.editor is not None and article.editor.name == "Bob"
+    assert (
+        article.author.name == "Ann" and article.editor is not None and article.editor.name == "Bob"
+    )
     nothing = Article.objects.select_related("editor").get(title="Alpha")
     assert nothing.editor is None
     authors = list(Author.objects.prefetch_related("articles__tags").order_by("name"))
@@ -133,7 +156,9 @@ def test_m2m_through_model(data: dict[str, object]) -> None:
     ann, bob = data["ann"], data["bob"]
     assert isinstance(ann, Author) and isinstance(bob, Author)
     group = Group.objects.create(name="Writers")
-    Membership.objects.create(author=ann, group=group, joined=datetime.date(2020, 1, 1), invite_reason="founder")
+    Membership.objects.create(
+        author=ann, group=group, joined=datetime.date(2020, 1, 1), invite_reason="founder"
+    )
     group.members.add(bob, through_defaults={"invite_reason": "friend"})
     assert sorted(a.name for a in group.members.all()) == ["Ann", "Bob"]
     assert [g.name for g in ann.member_groups.all()] == ["Writers"]
@@ -149,7 +174,10 @@ def test_self_referential_relations() -> None:
     assert [i.name for i in root.kids.all()] == ["b", "a"]
     assert [i.name for i in Item.objects.filter(parent__parent=root)] == ["a1"]
     assert [i.name for i in Item.objects.filter(parent__isnull=True)] == ["root"]
-    assert sorted(i.name for i in Item.objects.filter(kids__isnull=False).distinct()) == ["a", "root"]
+    assert sorted(i.name for i in Item.objects.filter(kids__isnull=False).distinct()) == [
+        "a",
+        "root",
+    ]
     assert b.parent == root
 
 
@@ -184,12 +212,16 @@ def test_subqueries(data: dict[str, object]) -> None:
     assert [a.name for a in Author.objects.filter(~Exists(has_published))] == ["cid"]
     editors = Article.objects.filter(editor__isnull=False).values("editor")
     assert [a.name for a in Author.objects.filter(pk__in=editors)] == ["Bob"]
-    assert [a.name for a in Author.objects.exclude(pk__in=Article.objects.values("author"))] == ["cid"]
+    assert [a.name for a in Author.objects.exclude(pk__in=Article.objects.values("author"))] == [
+        "cid"
+    ]
 
 
 def test_filtered_relation(data: dict[str, object]) -> None:
     authors = (
-        Author.objects.annotate(published=FilteredRelation("articles", condition=Q(articles__status="published")))
+        Author.objects.annotate(
+            published=FilteredRelation("articles", condition=Q(articles__status="published"))
+        )
         .filter(published__isnull=False)
         .order_by("name")
     )
@@ -200,15 +232,25 @@ def test_combinators(data: dict[str, object]) -> None:
     high = Author.objects.filter(rating__gte=5)
     two = Author.objects.filter(rating=2)
     assert sorted(a.name for a in high.union(two)) == ["Ann", "Bob", "cid"]
-    assert [a.name for a in two.union(two, all=True).order_by("name")] == ["Bob", "Bob", "cid", "cid"]
+    assert [a.name for a in two.union(two, all=True).order_by("name")] == [
+        "Bob",
+        "Bob",
+        "cid",
+        "cid",
+    ]
     assert [a.name for a in Author.objects.intersection(two).order_by("name")] == ["Bob", "cid"]
     assert [a.name for a in Author.objects.difference(two)] == ["Ann"]
-    assert list(high.union(two).order_by("-name").values_list("name", flat=True)[:2]) == ["cid", "Bob"]
+    assert list(high.union(two).order_by("-name").values_list("name", flat=True)[:2]) == [
+        "cid",
+        "Bob",
+    ]
 
 
 def test_values_annotate_group_by(data: dict[str, object]) -> None:
     rows = list(
-        Article.objects.values("author__name").annotate(n=Count("pk"), total=Count("comments")).order_by("author__name")
+        Article.objects.values("author__name")
+        .annotate(n=Count("pk"), total=Count("comments"))
+        .order_by("author__name")
     )
     assert rows == [
         # Count("pk") counts joined rows: Alpha has two comments, Beta none (LEFT JOIN).

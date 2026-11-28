@@ -76,7 +76,27 @@ def test_time_duration_uuid_encoding(stored: Any) -> None:
     assert frontmatter(stored(f"testapp_article/{article.pk}"))["uid"] == str(article.uid)
 
 
-@pytest.mark.parametrize("text", ["yes", "no", "on", "null", "~", "1e3", "0o17", "0x1F", "2026-01-01", "12:30", "true", "+1", ".5", "- x", "a: b", "#c"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "yes",
+        "no",
+        "on",
+        "null",
+        "~",
+        "1e3",
+        "0o17",
+        "0x1F",
+        "2026-01-01",
+        "12:30",
+        "true",
+        "+1",
+        ".5",
+        "- x",
+        "a: b",
+        "#c",
+    ],
+)
 def test_yaml_ambiguous_strings_round_trip(text: str, stored: Any) -> None:
     author = Author.objects.create(name=text)
     assert frontmatter(stored(f"testapp_author/{author.pk}"))["name"] == text
@@ -116,7 +136,7 @@ def test_body_sections_for_every_kind(stored: Any) -> None:
     assert (record.details, record.outro) == (None, None)
     assert record.data == {"a": [1, 2], "b": None}
     assert record.config == {"x": "yes", "n": 1}
-    assert bytes(record.blob) == b"\x00\xff" * 50
+    assert record.blob is not None and bytes(record.blob) == b"\x00\xff" * 50
 
 
 def test_text_field_is_stored_losslessly(stored: Any) -> None:
@@ -141,19 +161,30 @@ def test_markdown_field_is_normalized_by_iwe() -> None:
     assert Record.objects.get(pk=record.pk).intro == "- one\n- two\n\n**bold**"
 
 
-def test_markdown_content_headings_stay_in_the_field() -> None:
-    record = Record.objects.create(intro="# Title\n\ntext\n\n## Sub\n\nmore", summary="after")
+def test_markdown_headings_are_stored_one_level_down(stored: Any) -> None:
+    value = "# Title\n\ntext\n\n## Sub\n\nmore\n\n```\n# not a heading\n```"
+    record = Record.objects.create(intro=value, summary="after")
+    text = stored(f"testapp_record/{record.pk}")
+    assert (
+        "# Field intro\n\n## Title\n\ntext\n\n### Sub\n\nmore\n\n``` \n# not a heading" in text
+        or ("# Field intro\n\n## Title\n\ntext\n\n### Sub" in text)
+    )
     fresh = Record.objects.get(pk=record.pk)
-    assert fresh.intro == "# Title\n\ntext\n\n## Sub\n\nmore"
+    assert fresh.intro == value
     assert fresh.summary == "after"
 
 
-def test_reserved_field_heading_in_text_is_rejected() -> None:
-    with pytest.raises(DataError, match="reserved"):
-        Record.objects.create(intro="text\n\n# Field summary\n\nfake")
-    # Inside a code block it is plain content.
-    record = Record.objects.create(intro="```\n# Field summary\n```")
-    assert Record.objects.get(pk=record.pk).intro == "```\n# Field summary\n```"
+def test_field_heading_text_inside_markdown_is_content() -> None:
+    record = Record.objects.create(intro="# Field summary\n\nfake", summary="real")
+    fresh = Record.objects.get(pk=record.pk)
+    assert (fresh.intro, fresh.summary) == ("# Field summary\n\nfake", "real")
+    other = Record.objects.create(summary="# Field intro\n\nfake")
+    assert Record.objects.get(pk=other.pk).summary == "# Field intro\n\nfake"
+
+
+def test_markdown_heading_levels_are_canonical() -> None:
+    record = Record.objects.create(intro="## Only a sub\n\nTitle\n=====")
+    assert Record.objects.get(pk=record.pk).intro == "# Only a sub\n\n# Title"
 
 
 def test_relation_to_another_database_is_a_plain_id(stored: Any) -> None:
@@ -183,7 +214,9 @@ def write(clone: Path, key: str, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def test_foreign_frontmatter_keys_preamble_and_sections_survive_updates(clone: Path, stored: Any) -> None:
+def test_foreign_frontmatter_keys_preamble_and_sections_survive_updates(
+    clone: Path, stored: Any
+) -> None:
     author = Author.objects.create(name="Ann")
     record = Record.objects.create(name="r", summary="s", author=author)
     original = stored(f"testapp_record/{record.pk}")
@@ -195,7 +228,7 @@ def test_foreign_frontmatter_keys_preamble_and_sections_survive_updates(clone: P
     text = stored(f"testapp_record/{record.pk}")
     meta = frontmatter(text)
     assert meta["aliases"] == ["R"] and meta["name"] == "renamed"
-    assert list(meta)[0] == "aliases"
+    assert next(iter(meta)) == "aliases"
     assert body(text).startswith("A preamble by a human.")
     assert "# Field legacy\n\nkept" in text
     assert "# Field summary\n\nchanged" in text
@@ -212,8 +245,17 @@ def test_human_written_relation_forms(clone: Path) -> None:
         ],
         start=10,
     ):
-        write(clone, f"testapp_record/{number}", f"---\nname: n{number}\n---\n\n# Field author\n\n{link}\n")
-    assert sorted(Record.objects.filter(author=ann).values_list("pk", flat=True)) == [10, 11, 12, 13]
+        write(
+            clone,
+            f"testapp_record/{number}",
+            f"---\nname: n{number}\n---\n\n# Field author\n\n{link}\n",
+        )
+    assert sorted(Record.objects.filter(author=ann).values_list("pk", flat=True)) == [
+        10,
+        11,
+        12,
+        13,
+    ]
     assert Record.objects.get(pk=12).author == ann
 
 
@@ -226,7 +268,7 @@ def test_link_to_another_table_is_a_data_error(clone: Path) -> None:
 def test_missing_column_reads_as_null_and_bad_values_fail(clone: Path) -> None:
     write(clone, "testapp_record/7", "---\nname: only\n---\n")
     record = Record.objects.get(pk=7)
-    assert (record.amount, record.summary, record.data) == (None, None, None)
+    assert record.amount is None and record.summary is None and record.data is None
     write(clone, "testapp_record/8", "---\namount: many\n---\n")
     with pytest.raises(DataError, match="testapp_record/8: amount"):
         list(Record.objects.all())

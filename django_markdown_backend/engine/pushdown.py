@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from django.db import DataError
 from django.db.models import lookups
 from django.db.models.expressions import Col
 from django.db.models.sql.where import AND, OR, WhereNode
@@ -78,7 +79,9 @@ class Translator:
     def translate(self, node: Any) -> Filter | None:
         try:
             return self._node(node)
-        except (ValueError, TypeError, LookupError):
+        except (ValueError, TypeError, LookupError, DataError):
+            # Not translatable (for example '' is not a valid file name): the engine still
+            # evaluates the condition, it just matches no document.
             return None
 
     # ------------------------------------------------------------------ nodes
@@ -162,7 +165,7 @@ class Translator:
             if len(values) == 1:
                 return {slot.column: values[0]}
             return {slot.column: {"$in": values}}
-        operator = _COMPARISONS.get(type(lookup))
+        operator = next((op for cls, op in _COMPARISONS.items() if isinstance(lookup, cls)), None)
         if operator is not None and storage_type(slot.field) in INTEGER_TYPES:
             (value,) = self._values(lookup)
             return {slot.column: {operator: _scalar(slot, value)}}

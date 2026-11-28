@@ -283,7 +283,7 @@ class Repository:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
 
-    def _pick_branch(self, wanted: bytes | None, branches: set[bytes]) -> bytes:
+    def _pick_branch(self, wanted: bytes | None, branches: set[Ref]) -> bytes:
         if wanted is not None:
             if wanted in branches:
                 return wanted
