@@ -12,7 +12,8 @@
   `.iwe/config.toml`. `<имя>` — `db_table`, в котором `/` заменён на `__`. При изменении полей
   схема перегенерируется, при удалении таблицы — удаляется вместе с привязкой.
 - <a id="sch-002"></a>**SCH-002.** Схема фронтматтера — JSON Schema 2020-12:
-  `type: object`, `required` — все столбцы фронтматтера, `additionalProperties: true`
+  `type: object`, `required` — все столбцы фронтматтера ([FMT-004](04-format.md#fmt-004);
+  поля секций в схему фронтматтера не входят), `additionalProperties: true`
   (посторонние ключи разрешены, [FMT-008](04-format.md#fmt-008)). Типы столбцов:
 
   | Поле | JSON Schema |
@@ -25,15 +26,15 @@
   | date / datetime / time | `{type: string, format: date / date-time / time}` |
   | duration | `{type: string, format: duration}` |
   | uuid | `{type: string, format: uuid}` |
-  | json | без ограничения типа |
-  | binary | `{type: string, contentEncoding: base64}` |
-  | FK | тип pk цели |
+  | FK на модель другой базы | тип pk цели |
 
   `null=True` добавляет `"null"` в `type`. `choices` — `enum` (с `null` при `null=True`).
 - <a id="sch-003"></a>**SCH-003.** Тело по умолчанию не ограничено. `MarkdownField` принимает
   `document_schema` — словарь ключей схемы документа iwe для тела (`sections`, `blocks`,
-  `maxTokens`, ...), который подмешивается в схему модели. Аргумент попадает в миграции
-  (`deconstruct`), поэтому схема, записанная миграцией, совпадает с моделью.
+  `maxTokens`, ...), который подмешивается в схему модели и относится ко всему телу
+  документа (со всеми секциями, [FMT-011](04-format.md#fmt-011)). Аргумент попадает в
+  миграции (`deconstruct`), поэтому схема, записанная миграцией, совпадает с моделью. Секции
+  полей проверяет кодек бэкенда при чтении ([FMT-010](04-format.md#fmt-010)).
 - <a id="sch-004"></a>**SCH-004.** Каждая запись проверяется `--strict` до записи на диск
   ([WRT-009](07-writes.md#wrt-009)). Схема проверяет то, что видит iwe: типы, форматы, длины,
   `enum`, обязательные ключи, структуру тела.

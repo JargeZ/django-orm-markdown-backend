@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from django.db import DataError, NotSupportedError
-from django.db.models import lookups
+from django.db.models import JSONField, lookups
 from django.db.models.expressions import (
     Case,
     Col,
@@ -58,6 +58,7 @@ from django_markdown_backend.engine.values import (
     truth,
     xor3,
 )
+from django_markdown_backend.storage.codec import JSON_NULL
 
 if TYPE_CHECKING:
     from django_markdown_backend.compiler import SQLCompiler
@@ -126,6 +127,8 @@ def _col(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 def _value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     value = expression.value
     output_field = expression._output_field_or_none
+    if value is None and isinstance(output_field, JSONField):
+        return constant(JSON_NULL)  # Value(None, JSONField()) is JSON null
     if output_field is not None and value is not None:
         if getattr(expression, "for_save", False):
             value = output_field.get_db_prep_save(value, connection=ec.connection)
@@ -136,7 +139,7 @@ def _value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 
 @handles(JSONNull)
 def _json_null(ec: ExpressionCompiler, expression: Any) -> Evaluator:
-    return constant(None)
+    return constant(JSON_NULL)
 
 
 @handles(Star)
@@ -149,7 +152,7 @@ def _ref(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     source = ec.compile(expression.source)
     names: list[str] = []
     if isinstance(expression, PositionRef):
-        names.append(f"#{expression.ordinal}")
+        names.append(f"#{getattr(expression, 'ordinal')}")  # noqa: B009 - not in stubs
     if expression.refs:
         names.append(expression.refs)
 
@@ -630,12 +633,17 @@ def _json_exact(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     lhs = ec.compile(lookup.lhs)
     rhs = _rhs_evaluator(ec, lookup)
 
+    is_key = isinstance(lookup.lhs, json_fields.KeyTransform)
+
     def evaluate(scope: Scope) -> Truth:
         left, right = lhs(scope), rhs(scope)
-        if right is None:
-            return left is None  # JSON null (a missing key is not null)
+        if right is None or right is JSON_NULL:
+            # JSON null: a stored JSON null, or a null value under a key (not a missing key).
+            return left is JSON_NULL or (is_key and left is None)
         if left is MISSING or left is None:
             return None
+        if left is JSON_NULL:
+            return False
         return json_equal(left, right)
 
     return evaluate
@@ -711,4 +719,5 @@ def _factory(ec: ExpressionCompiler, value: Any) -> Evaluator:  # pragma: no cov
 
 
 def json_value(value: Any) -> Any:
-    return null_to_none(value)
+    value = null_to_none(value)
+    return None if value is JSON_NULL else value

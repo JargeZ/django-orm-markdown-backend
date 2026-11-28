@@ -91,3 +91,19 @@ def render_document(frontmatter: dict[str, Any], body: str) -> str:
         parts.append("\n")
         parts.append(body if body.endswith("\n") else body + "\n")
     return "".join(parts)
+
+
+def dump_value(value: Any) -> str:
+    """Serialize any JSON-like value as a YAML document (for ``yaml`` code blocks)."""
+    text: str = yaml.dump(
+        value,
+        Dumper=_Dumper,
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+        width=2**31 - 1,
+        indent=2,
+    )
+    if text.endswith("\n...\n"):
+        text = text[: -len("...\n")]
+    return text.rstrip("\n")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -23,23 +24,30 @@ class ExecutionContext:
 
     def __init__(self, connection: DatabaseWrapper) -> None:
         self.connection = connection
-        self._rows: dict[type[Model], list[Row]] = {}
+        self._rows: dict[tuple[type[Model], str], list[Row]] = {}
         self._codecs: dict[type[Model], ModelCodec] = {}
 
     def codec(self, model: type[Model]) -> ModelCodec:
         codec = self._codecs.get(model)
         if codec is None:
-            codec = self._codecs[model] = ModelCodec(model)
+            codec = self._codecs[model] = ModelCodec(model, self.connection.alias)
         return codec
 
-    def rows(self, model: type[Model]) -> list[Row]:
-        rows = self._rows.get(model)
+    def rows(self, model: type[Model], filter_: dict[str, Any] | None = None) -> list[Row]:
+        """Rows of ``model``'s table; ``filter_`` may narrow them (QRY-010, a superset)."""
+        full = self._rows.get((model, ""))
+        if full is not None:
+            return full
+        key = json.dumps(filter_, sort_keys=True, default=str) if filter_ else ""
+        rows = self._rows.get((model, key))
         if rows is None:
-            rows = self._rows[model] = self.connection.tables().rows(self.codec(model))
+            rows = self.connection.tables().rows(self.codec(model), filter_)
+            self._rows[(model, key)] = rows
         return rows
 
     def invalidate(self, model: type[Model]) -> None:
-        self._rows.pop(model, None)
+        for key in [key for key in self._rows if key[0] is model]:
+            del self._rows[key]
 
 
 @dataclass

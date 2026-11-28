@@ -15,10 +15,19 @@ from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 from django.db.models import Field, Model
 from django.db.utils import NotSupportedError
 
-from django_markdown_backend.fields import MarkdownField
 from django_markdown_backend.schemas import model_schema
-from django_markdown_backend.storage.codec import decode_value, encode_value
-from django_markdown_backend.storage.iwe import prefix_filter
+from django_markdown_backend.storage.codec import (
+    TEXT,
+    ModelCodec,
+    Slot,
+    decode_section,
+    decode_value,
+    encode_section,
+    encode_value,
+    slot_for,
+)
+from django_markdown_backend.storage.document import Body, parse_body
+from django_markdown_backend.storage.iwe import key_filter, prefix_filter
 from django_markdown_backend.storage.workspace import Workspace
 from django_markdown_backend.storage.yaml_codec import render_document
 
@@ -26,11 +35,8 @@ if TYPE_CHECKING:
     from django_markdown_backend.base import DatabaseWrapper
 
 Frontmatter = dict[str, Any]
-Change = Callable[[Frontmatter, str], tuple[Frontmatter, str]]
-
-
-def _is_body(field: Field[Any, Any]) -> bool:
-    return isinstance(field, MarkdownField)
+# A change edits a document in place and returns the new value of the changed column.
+Change = Callable[[Frontmatter, Body], Any]
 
 
 def _auto_through(field: Field[Any, Any]) -> type[Model] | None:
@@ -69,19 +75,60 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         schema = model_schema(model, self.connection, **kwargs)
         self._workspace.write_schema(table or model._meta.db_table, schema)
 
-    def _rewrite(self, table: str, change: Change) -> None:
-        """Apply ``change`` to every document of ``table`` (raw frontmatter and body)."""
-        session = self.connection.session
-        iwe = session.iwe
+    def _slot(self, field: Field[Any, Any]) -> Slot:
+        return slot_for(field, self.connection.alias)
+
+    def _order(self, model: type[Model]) -> list[str]:
+        return ModelCodec(model, self.connection.alias).section_order
+
+    def _rewrite(self, table: str, change: Change) -> dict[str, Any]:
+        """Apply ``change`` to every document of ``table``.
+
+        Return the new column value of every rewritten document, by key.
+        """
+        iwe = self.connection.session.iwe
         prefix = f"{table}/"
+        rewritten: dict[str, Any] = {}
         for document in iwe.find(prefix_filter(prefix), with_body=True):
             if "/" in document.key[len(prefix) :]:
                 continue
-            body = (document.body or "").rstrip("\n")
-            frontmatter, new_body = change(dict(document.frontmatter), body)
-            if frontmatter == document.frontmatter and new_body == body:
+            old_body = (document.body or "").rstrip("\n")
+            frontmatter = dict(document.frontmatter)
+            body = parse_body(old_body)
+            value = change(frontmatter, body)
+            new_body = body.render()
+            if frontmatter == document.frontmatter and new_body == old_body:
                 continue
             iwe.update(document.key, render_document(frontmatter, new_body))
+            rewritten[document.key] = value
+        return rewritten
+
+    def _store(
+        self,
+        frontmatter: Frontmatter,
+        body: Body,
+        slot: Slot,
+        value: Any,
+        order: list[str],
+        fence: bool = False,
+    ) -> None:
+        if slot.in_body:
+            body.put(slot.name, encode_section(slot, value, fence_text=fence), order)
+        else:
+            frontmatter[slot.column] = encode_value(slot.field, value)
+
+    def _check_text(self, slot: Slot, values: dict[str, Any], order: list[str]) -> None:
+        """Re-write text sections that iwe normalized as ``text`` blocks (FMT-013)."""
+        if slot.kind != TEXT or not values:
+            return
+        iwe = self.connection.session.iwe
+        for document in iwe.find(key_filter(list(values)), with_body=True):
+            body = parse_body(document.body)
+            wanted = values.get(document.key)
+            if decode_section(slot, body.get(slot.name)) == wanted:
+                continue
+            body.put(slot.name, encode_section(slot, wanted, fence_text=True), order)
+            iwe.update(document.key, render_document(dict(document.frontmatter), body.render()))
 
     def _default_for(self, field: Field[Any, Any]) -> Any:
         if field.has_db_default():
@@ -134,19 +181,21 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         table = model._meta.db_table
         if not self._describe(f"add column {table}.{field.column}"):
             return
-        self._write_schema(field.model or model)
+        new_model = field.model or model
+        self._write_schema(new_model)
         default = self._default_for(field)
-        if _is_body(field):
-            text = "" if default is None else str(default)
-            self._rewrite(table, lambda fm, body: (fm, text))
-            return
-        encoded = encode_value(field, default)
+        slot = self._slot(field)
+        order = self._order(new_model)
 
-        def change(frontmatter: Frontmatter, body: str) -> tuple[Frontmatter, str]:
-            frontmatter.setdefault(field.column, encoded)
-            return frontmatter, body
+        def change(frontmatter: Frontmatter, body: Body) -> Any:
+            if slot.in_body:
+                if body.get(slot.name) is None:
+                    self._store(frontmatter, body, slot, default, order)
+            else:
+                frontmatter.setdefault(slot.column, encode_value(field, default))
+            return default
 
-        self._rewrite(table, change)
+        self._check_text(slot, self._rewrite(table, change), order)
 
     def remove_field(self, model: type[Model], field: Field[Any, Any]) -> None:
         through = _auto_through(field)
@@ -159,15 +208,24 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         if not self._describe(f"remove column {table}.{field.column}"):
             return
         self._write_schema(model, exclude=(field,))
-        if _is_body(field):
-            self._rewrite(table, lambda fm, body: (fm, ""))
-            return
+        slot = self._slot(field)
 
-        def change(frontmatter: Frontmatter, body: str) -> tuple[Frontmatter, str]:
-            frontmatter.pop(field.column, None)
-            return frontmatter, body
+        def change(frontmatter: Frontmatter, body: Body) -> Any:
+            if slot.in_body:
+                body.remove(slot.name)
+            else:
+                frontmatter.pop(slot.column, None)
+            return None
 
         self._rewrite(table, change)
+
+    def _field_should_be_altered(self, old_field: Any, new_field: Any, ignore: Any = None) -> bool:
+        # Sections are named after the field, so a rename matters even with a fixed column.
+        if old_field.name != new_field.name and (
+            self._slot(old_field).in_body or self._slot(new_field).in_body
+        ):
+            return True
+        return bool(super()._field_should_be_altered(old_field, new_field, ignore))  # type: ignore[misc]
 
     def _alter_field(
         self,
@@ -183,21 +241,21 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         table = model._meta.db_table
         if not self._describe(f"alter column {table}.{old_field.column}"):
             return
-        self._write_schema(new_field.model or model)
+        new_model = new_field.model or model
+        self._write_schema(new_model)
         if old_field.primary_key or new_field.primary_key:
             return  # the primary key lives in the file name (FMT-003)
+        old_slot, new_slot = self._slot(old_field), self._slot(new_field)
+        order = self._order(new_model)
         fill = None
         if old_field.null and not new_field.null:
             fill = self._default_for(new_field)
+        same_type = type(old_field) is type(new_field) and old_slot.kind == new_slot.kind
 
-        def convert(raw: Any) -> Any:
-            if raw is None or raw == "":
-                value = None if raw is None else raw
-            else:
-                value = decode_value(old_field, raw) if not _is_body(old_field) else raw
+        def convert(value: Any) -> Any:
             if value is None and fill is not None:
                 value = fill
-            elif value is not None and type(old_field) is not type(new_field):
+            elif value is not None and not same_type:
                 try:
                     value = new_field.get_db_prep_save(
                         new_field.to_python(value), connection=self.connection
@@ -206,24 +264,21 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                     raise DataError(
                         f"{table}.{new_field.column}: cannot convert {value!r}: {exc}"
                     ) from exc
-            if value is None and not new_field.null and not _is_body(new_field):
+            if value is None and not new_field.null:
                 raise IntegrityError(f"NOT NULL constraint failed: {table}.{new_field.column}")
             return value
 
-        def change(frontmatter: Frontmatter, body: str) -> tuple[Frontmatter, str]:
-            if _is_body(old_field):
-                raw = body
-                body = ""
+        def change(frontmatter: Frontmatter, body: Body) -> Any:
+            if old_slot.in_body:
+                value = decode_section(old_slot, body.get(old_slot.name))
+                body.remove(old_slot.name)
             else:
-                raw = frontmatter.pop(old_field.column, None)
-            value = convert(raw)
-            if _is_body(new_field):
-                body = "" if value is None else str(value)
-            else:
-                frontmatter[new_field.column] = encode_value(new_field, value)
-            return frontmatter, body
+                value = decode_value(old_field, frontmatter.pop(old_slot.column, None))
+            value = convert(value)
+            self._store(frontmatter, body, new_slot, value, order)
+            return value
 
-        self._rewrite(table, change)
+        self._check_text(new_slot, self._rewrite(table, change), order)
 
     # ------------------------------------------------------------------ indexes etc.
     # Indexes have no meaning for files; constraints are enforced on write (WRT-004).

@@ -34,7 +34,7 @@ OPTION_DEFAULTS: dict[str, Any] = {
     "CACHE_DIR": None,
     "IWE_BINARY": None,
     "PUSH": True,
-    "SYNC_INTERVAL": 0,
+    "FETCH_INTERVAL": 600,
     "AUTHOR": "Django <django@localhost>",
     "DEPTH": None,
     "TIMEOUT": 60,
@@ -166,13 +166,13 @@ class DatabaseWrapper(BaseDatabaseWrapper):
             raise ImproperlyConfigured(
                 f"Database {self.alias!r} needs NAME: a git repository URL or path."
             )
-        sync_interval = options["SYNC_INTERVAL"]
+        fetch_interval = options["FETCH_INTERVAL"]
         config = RepositoryConfig(
             url=normalize_url(str(name)),
             branch=options["BRANCH"],
             cache_dir=Path(options["CACHE_DIR"] or default_cache_dir()),
             push=bool(options["PUSH"]),
-            sync_interval=None if sync_interval is None else float(sync_interval),
+            fetch_interval=None if fetch_interval is None else float(fetch_interval),
             author=str(options["AUTHOR"]).encode(),
             depth=options["DEPTH"],
         )
@@ -232,3 +232,8 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def tables(self) -> TableStore:
         return TableStore(self.session)
+
+    def fetch(self) -> bool:
+        """Fetch the remote branch now (GIT-010). Return True when the data changed."""
+        with self.wrap_database_errors:
+            return self.session.fetch()

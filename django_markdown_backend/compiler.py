@@ -275,14 +275,14 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
         alias = plan.base_alias()
         assert alias is not None
         scopes = plan.scopes(context, None)
-        table = context.rows(model)
         checker = ConstraintChecker(connection, model)
-        replaced: dict[int, Row] = {}
+        pk = column_of(codec.pk)
+        replaced: dict[Any, Row] = {}
         changes: list[tuple[Row, Row]] = []
         for scope in scopes:
             row = scope.rows[alias]
             assert row is not None
-            if id(row) in replaced:
+            if hashable(row[pk]) in replaced:
                 continue
             new_row = dict(row)
             for field, evaluate, is_expression in assignments:
@@ -291,16 +291,17 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
                     value = coerce_value(field, null_to_none(value))
                 new_row[column_of(field)] = value
             checker.check_row(new_row)
-            replaced[id(row)] = new_row
+            replaced[hashable(row[pk])] = new_row
             changes.append((row, new_row))
-        after = [replaced.get(id(row), row) for row in table]
+        if not changes:
+            return 0
+        after = [replaced.get(hashable(row[pk]), row) for row in context.rows(model)]
         checker.check_unique(after, [new for _old, new in changes])
-        pk = column_of(codec.pk)
         taken = {hashable(row[pk]) for row in after}
         if len(taken) != len(after):
             raise IntegrityError(f"UNIQUE constraint failed: {codec.table}.{pk}")
         documents = connection.tables().documents_by_key(
-            codec, [codec.key_for(old[pk]) for old, _new in changes]
+            codec, [codec.key_for(old[pk]) for old, _new in changes], with_body=True
         )
         connection.tables().update(
             codec, [(new, documents[codec.key_for(old[pk])]) for old, new in changes]

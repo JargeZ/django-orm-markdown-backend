@@ -13,8 +13,7 @@ from django.db.models.sql.query import Query
 from django_markdown_backend.engine.expressions import Evaluator, ExpressionCompiler
 from django_markdown_backend.engine.scope import ExecutionContext, Scope
 from django_markdown_backend.engine.values import hashable, is_null
-from django_markdown_backend.fields import MarkdownField
-from django_markdown_backend.storage.codec import Row
+from django_markdown_backend.storage.codec import Row, column_of
 
 _AUTO_PK_TYPES = frozenset({"AutoField", "BigAutoField", "SmallAutoField"})
 
@@ -49,19 +48,17 @@ class ConstraintChecker:
         def resolve(expression: Any) -> Evaluator:
             return ec.compile(expression.resolve_expression(query, allow_joins=False))
 
-        self.not_null = [
-            f
-            for f in opts.local_concrete_fields
-            if not f.null and not isinstance(f, MarkdownField) and not f.generated
-        ]
+        self.not_null = [f for f in opts.local_concrete_fields if not f.null and not f.generated]
         self.uniques: list[_Unique] = []
         for field in opts.local_concrete_fields:
             if field.unique and field is not pk:
                 self.uniques.append(
-                    _Unique(f"{self.table}.{field.column}", [resolve(F(field.name))], None, True)
+                    _Unique(
+                        f"{self.table}.{column_of(field)}", [resolve(F(field.name))], None, True
+                    )
                 )
         for together in opts.unique_together:
-            columns = [opts.get_field(name).column for name in together]
+            columns = [column_of(opts.get_field(name)) for name in together]
             self.uniques.append(
                 _Unique(
                     ", ".join(f"{self.table}.{c}" for c in columns),
@@ -76,7 +73,8 @@ class ConstraintChecker:
                 if constraint.fields:
                     parts = [resolve(F(name)) for name in constraint.fields]
                     label = ", ".join(
-                        f"{self.table}.{opts.get_field(name).column}" for name in constraint.fields
+                        f"{self.table}.{column_of(opts.get_field(name))}"
+                        for name in constraint.fields
                     )
                 else:
                     parts = [resolve(expression) for expression in constraint.expressions]
@@ -89,7 +87,10 @@ class ConstraintChecker:
                 )
             elif isinstance(constraint, CheckConstraint):
                 self.checks.append(
-                    _Check(constraint.name, ec.predicate(query.build_where(constraint.condition)))
+                    _Check(
+                        constraint.name,
+                        ec.predicate(query.build_where(constraint.condition)),  # type: ignore[arg-type]
+                    )
                 )
         self.pk_column = pk.column if pk is not None else None
         self._context = ExecutionContext(connection)
@@ -99,10 +100,11 @@ class ConstraintChecker:
 
     def check_row(self, row: Row) -> None:
         for field in self.not_null:
-            if field.column == self.pk_column:
+            column = column_of(field)
+            if column == self.pk_column:
                 continue
-            if row.get(field.column) is None:
-                raise IntegrityError(f"NOT NULL constraint failed: {self.table}.{field.column}")
+            if row.get(column) is None:
+                raise IntegrityError(f"NOT NULL constraint failed: {self.table}.{column}")
         for check in self.checks:
             if check.condition(self._scope(row)) is False:
                 raise IntegrityError(f"CHECK constraint failed: {check.name}")

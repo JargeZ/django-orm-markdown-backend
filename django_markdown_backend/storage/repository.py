@@ -84,7 +84,7 @@ class RepositoryConfig:
     branch: str | None
     cache_dir: Path
     push: bool
-    sync_interval: float | None
+    fetch_interval: float | None
     author: bytes
     depth: int | None
 
@@ -165,7 +165,7 @@ class Repository:
         self.path = config.clone_path
         self.lock = RepositoryLock(self.path.with_name(self.path.name + ".lock"))
         self._ready = False
-        self._last_sync = float("-inf")
+        self._last_fetch = float("-inf")
         self._branch: bytes | None = None
 
     # ------------------------------------------------------------- setup
@@ -202,7 +202,7 @@ class Repository:
                 self._validate_existing_clone()
             else:
                 self._clone()
-            self._last_sync = time.monotonic()
+            self._last_fetch = time.monotonic()
             self._ready = True
 
     def _check_push_target(self) -> None:
@@ -299,15 +299,20 @@ class Repository:
         with self._open() as repo:
             return _read_ref(repo, self.branch_ref)
 
-    def sync_if_due(self) -> None:
-        interval = self.config.sync_interval
+    def fetch_if_due(self) -> bool:
+        """Fetch before a read when ``FETCH_INTERVAL`` has passed (GIT-003)."""
+        interval = self.config.fetch_interval
         if interval is None:
-            return
-        if time.monotonic() - self._last_sync >= interval:
-            self.sync()
+            return False
+        if time.monotonic() - self._last_fetch >= interval:
+            return self.fetch()
+        return False
 
-    def sync(self) -> None:
-        """Fast-forward the clone to the remote branch (GIT-003). Caller holds the lock."""
+    def fetch(self) -> bool:
+        """Fetch and fast-forward the clone to the remote branch (GIT-003).
+
+        The caller holds the lock. Return True when the working tree changed.
+        """
         sink = io.BytesIO()
         with self._open() as repo:
             try:
@@ -316,17 +321,17 @@ class Repository:
                 raise _git_error("fetch", self.config.url, exc) from exc
             remote = result.refs.get(Ref(self.branch_ref))
             local = _read_ref(repo, self.branch_ref)
-            self._last_sync = time.monotonic()
+            self._last_fetch = time.monotonic()
             if remote is None or remote == local:
-                return
+                return False
             if local is None or can_fast_forward(repo, local, remote):
                 porcelain.reset(repo, "hard", remote)
-                return
+                return True
             if can_fast_forward(repo, remote, local):
-                return  # local commits not pushed yet (PUSH=False)
+                return False  # local commits not pushed yet (PUSH=False)
             if self.config.push:
                 porcelain.reset(repo, "hard", remote)
-                return
+                return True
             raise OperationalError(
                 f"Local branch {self.branch.decode()} diverged from "
                 f"{redact_url(self.config.url)}; resolve it manually in {self.path}"

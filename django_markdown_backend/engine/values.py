@@ -12,6 +12,8 @@ from typing import Any
 
 from django.utils.hashable import make_hashable
 
+from django_markdown_backend.storage.codec import JSON_NULL
+
 
 class _Missing:
     """A JSON key that does not exist. Behaves like SQL NULL, except for ``isnull``."""
@@ -139,6 +141,8 @@ def as_text(value: Any) -> str | None:
         return "true" if value else "false"
     if isinstance(value, dict | list):
         return json.dumps(value, ensure_ascii=False)
+    if value is JSON_NULL:
+        return "null"
     if isinstance(value, datetime.datetime):
         return value.isoformat(sep=" ")
     if isinstance(value, bytes | memoryview):

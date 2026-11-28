@@ -25,9 +25,7 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
     def get_table_description(self, cursor: Any, table_name: str) -> Any:
         raise NotSupportedError("inspectdb is not supported by the markdown backend.")
 
-    def get_sequences(
-        self, cursor: Any, table_name: str, table_fields: Any = ()
-    ) -> list[dict[str, Any]]:
+    def get_sequences(self, cursor: Any, table_name: str, table_fields: Any = ()) -> list[Any]:
         return []
 
     def get_relations(self, cursor: Any, table_name: str) -> dict[str, Any]:

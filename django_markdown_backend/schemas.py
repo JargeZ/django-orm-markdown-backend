@@ -100,12 +100,12 @@ def model_schema(
 
     ``exclude`` drops fields that a running migration is removing from ``model``.
     """
-    codec = ModelCodec(model)
+    codec = ModelCodec(model, connection.alias)
     excluded = {f.column for f in exclude}
     properties = {
-        column.column: column_schema(column, connection)
-        for column in codec.columns
-        if column.column not in excluded
+        slot.column: column_schema(slot.field, connection)
+        for slot in codec.frontmatter_slots
+        if slot.column not in excluded
     }
     frontmatter: dict[str, Any] = {
         "type": "object",
@@ -118,6 +118,7 @@ def model_schema(
         "description": f"Django model {model._meta.label} (table {model._meta.db_table})",
         "frontmatter": frontmatter,
     }
-    if isinstance(codec.body, MarkdownField) and codec.body.column not in excluded:
-        schema.update(codec.body.document_schema)
+    for slot in codec.section_slots:
+        if isinstance(slot.field, MarkdownField) and slot.column not in excluded:
+            schema.update(slot.field.document_schema)
     return schema

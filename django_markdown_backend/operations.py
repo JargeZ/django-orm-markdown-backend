@@ -20,7 +20,7 @@ from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 
-from django_markdown_backend.storage.codec import to_db_datetime
+from django_markdown_backend.storage.codec import JSON_NULL, to_db_datetime
 
 if TYPE_CHECKING:
     from django_markdown_backend.base import DatabaseWrapper
@@ -48,7 +48,7 @@ class DatabaseOperations(BaseDatabaseOperations):
     def max_name_length(self) -> int | None:
         return None
 
-    def no_limit_value(self) -> int | None:
+    def no_limit_value(self) -> str | None:
         return None
 
     def bulk_batch_size(self, fields: Sequence[Any], objs: Sequence[Any]) -> int:
@@ -67,12 +67,12 @@ class DatabaseOperations(BaseDatabaseOperations):
     ) -> tuple[str, Any]:
         return f"TRUNC({lookup_type}, {sql} AT {tzname})", params
 
-    def datetime_trunc_sql(
+    def datetime_trunc_sql(  # type: ignore[override]  # django-stubs: Django returns a pair
         self, lookup_type: str, sql: str, params: Any, tzname: str | None
     ) -> tuple[str, Any]:
         return f"TRUNC({lookup_type}, {sql} AT {tzname})", params
 
-    def time_trunc_sql(
+    def time_trunc_sql(  # type: ignore[override]  # django-stubs: Django returns a pair
         self, lookup_type: str, sql: str, params: Any, tzname: str | None = None
     ) -> tuple[str, Any]:
         return f"TRUNC({lookup_type}, {sql} AT {tzname})", params
@@ -145,7 +145,10 @@ class DatabaseOperations(BaseDatabaseOperations):
         return value or None
 
     def adapt_json_value(self, value: Any, encoder: Any) -> Any:
-        # JSON values stay structured: they are stored as YAML and compared as Python data.
+        # JSON values stay structured and are compared as Python data. Django only calls this
+        # with None for JSON null (SQL NULL never reaches it, see JSONField.get_db_prep_save).
+        if value is None or value is JSON_NULL:
+            return JSON_NULL
         return json.loads(json.dumps(value, cls=encoder))
 
     # ------------------------------------------------------------------ conversion
@@ -172,7 +175,7 @@ class DatabaseOperations(BaseDatabaseOperations):
         # The "statements" are table names consumed by execute_sql_flush() (MIG-006).
         return list(tables)
 
-    def execute_sql_flush(self, sql_list: Sequence[str]) -> None:
+    def execute_sql_flush(self, sql_list: Iterable[str]) -> None:
         with (
             transaction.atomic(using=self.connection.alias, savepoint=False),
             self.connection.session.writing(),
@@ -261,6 +264,8 @@ def _convert_json(value: Any, expression: Any, connection: Any) -> Any:
     # JSONField.from_db_value() expects JSON text, like from an SQL driver.
     if value is None:
         return None
+    if value is JSON_NULL:
+        return "null"
     return json.dumps(value)
 
 

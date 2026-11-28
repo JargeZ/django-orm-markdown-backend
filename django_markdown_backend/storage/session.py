@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from django.db import OperationalError
+from django.db.transaction import TransactionManagementError
 
 from django_markdown_backend.storage.iwe import IweClient
 from django_markdown_backend.storage.repository import Repository, Snapshot
@@ -111,7 +112,7 @@ class Session:
         try:
             if self.autocommit:
                 with self.repository.lock.held():
-                    self.repository.sync_if_due()
+                    self.repository.fetch_if_due()
                     yield
             else:
                 yield
@@ -132,7 +133,7 @@ class Session:
         try:
             if self.autocommit:
                 with self.repository.lock.held():
-                    self.repository.sync_if_due()
+                    self.repository.fetch()
                     snapshot = self.repository.snapshot()
                     self._changes.clear()
                     try:
@@ -143,6 +144,9 @@ class Session:
                         self._changes.clear()
                         raise
             else:
+                if not self._changes:
+                    # The first write of a transaction starts from the remote state.
+                    self._fetch_in_transaction()
                 snapshot = self.repository.snapshot()
                 mark = len(self._changes)
                 try:
@@ -154,6 +158,27 @@ class Session:
         finally:
             self._depth -= 1
 
+    def fetch(self) -> bool:
+        """Fetch now, regardless of ``FETCH_INTERVAL`` (GIT-010)."""
+        if self._in_transaction:
+            if self._changes:
+                raise TransactionManagementError(
+                    "Cannot fetch inside a transaction that has uncommitted changes."
+                )
+            return self._fetch_in_transaction()
+        with self.repository.lock.held():
+            return self.repository.fetch()
+
+    def _fetch_in_transaction(self) -> bool:
+        changed = self.repository.fetch()
+        if changed:
+            # Nothing was written yet, so every snapshot equals the old state; move them all.
+            snapshot = self.repository.snapshot()
+            self._snapshot = snapshot
+            for savepoint in self._savepoints.values():
+                savepoint.snapshot = snapshot
+        return changed
+
     def record(self, change: str) -> None:
         """Add an operation to the commit message of the current transaction."""
         self._changes.append(change)
@@ -162,7 +187,7 @@ class Session:
     def _begin_transaction(self) -> None:
         self.repository.lock.acquire()
         try:
-            self.repository.sync_if_due()
+            self.repository.fetch_if_due()
             self._snapshot = self.repository.snapshot()
         except BaseException:
             self.repository.lock.release()

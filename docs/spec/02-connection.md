@@ -19,7 +19,7 @@
   | `CACHE_DIR` | `<tempfile.gettempdir()>/django-markdown-backend` | каталог рабочих клонов |
   | `IWE_BINARY` | `$DJANGO_MARKDOWN_IWE` или `iwe` из `PATH` | путь к бинарнику iwe |
   | `PUSH` | `True` | отправлять коммиты в удалённый репозиторий |
-  | `SYNC_INTERVAL` | `0` | секунды между синхронизациями с удалённым репозиторием; `None` — не синхронизироваться после клонирования |
+  | `FETCH_INTERVAL` | `600` | секунды, не чаще которых чтение запускает fetch ([GIT-003](03-git.md#git-003)); `0` — перед каждым чтением, `None` — чтение не запускает fetch |
   | `AUTHOR` | `Django <django@localhost>` | автор и коммиттер коммитов |
   | `DEPTH` | `None` | глубина клонирования (`1` — shallow) |
   | `TIMEOUT` | `60` | таймаут одного вызова iwe, секунды |
@@ -51,7 +51,7 @@
     "OPTIONS": {
         "BRANCH": "main",
         "CACHE_DIR": "/var/cache/content",
-        "SYNC_INTERVAL": 30,
+        "FETCH_INTERVAL": 60,
         "AUTHOR": "Site Bot <bot@example.com>",
     },
 }

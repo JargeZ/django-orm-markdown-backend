@@ -22,6 +22,7 @@ from django.db.models.sql.where import WhereNode
 from django_markdown_backend.engine import aggregates as _aggregates  # noqa: F401  (registration)
 from django_markdown_backend.engine import functions as _functions  # noqa: F401  (registration)
 from django_markdown_backend.engine.expressions import Evaluator, ExpressionCompiler
+from django_markdown_backend.engine.pushdown import iwe_filter
 from django_markdown_backend.engine.scope import ExecutionContext, Scope, model_for_table
 from django_markdown_backend.engine.values import equal3, hashable, row_key, sort_key
 from django_markdown_backend.storage.codec import Row
@@ -160,6 +161,21 @@ class FilterPlan:
             else:  # pragma: no cover - defensive
                 raise NotSupportedError(f"Unsupported FROM item {table!r}.")
         self.where = ec.predicate(where) if where is not None else None
+        self._where_node = where
+        self._connection = ec.connection
+        self._prefilter: dict[str, Any] | None = None
+        self._prefilter_ready = False
+
+    def prefilter(self, context: ExecutionContext) -> dict[str, Any] | None:
+        """iwe filter narrowing the base table read (QRY-010)."""
+        if not self._prefilter_ready:
+            self._prefilter_ready = True
+            base = self.sources[0] if self.sources else None
+            if base is not None and base.model is not None:
+                self._prefilter = iwe_filter(
+                    self._where_node, context.codec(base.model), base.alias, self._connection
+                )
+        return self._prefilter
 
     @property
     def aliases(self) -> list[str]:
@@ -175,7 +191,8 @@ class FilterPlan:
             first = self.sources[0]
             assert first.model is not None
             scopes = [
-                Scope(context, {first.alias: row}, outer=outer) for row in context.rows(first.model)
+                Scope(context, {first.alias: row}, outer=outer)
+                for row in context.rows(first.model, self.prefilter(context))
             ]
             for source in self.sources[1:]:
                 scopes = self._join(context, scopes, source)
