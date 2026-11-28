@@ -25,6 +25,7 @@ git-хостинг, и настоящий собранный из исходни
 | [`dulwich.md`](dulwich.md) | Суть, зависимости, shallow-клонирование, commit+push, поиск, транспорт ssh/https/local — для dulwich |
 | [`gitpython.md`](gitpython.md) | То же для GitPython; ключевой факт — это обёртка над системным `git`, а не своя реализация протокола |
 | [`iwe.md`](iwe.md) | Граф-модель iwe, frontmatter, wiki-ссылки, headless CLI, и центральный вопрос — конфликт заголовка-поля с извлекаемым узлом графа (раздел 5), плюс сравнение форм интеграции (раздел 6) |
+| [`iwe-programmatic.md`](iwe-programmatic.md) | iwe 0.36: JSON-интерфейс `find/create/update/delete`, `--strict`, `schema validate -f json`, проверенная семантика фильтров и нормализация тела — основа слоя хранения бэкенда |
 | [`examples/`](examples/) | Реально запущенные Python-скрипты (dulwich/GitPython) и shell-протокол (iwe) — см. [`examples/README.md`](examples/README.md) |
 
 ## Версии, зафиксированные в исследовании

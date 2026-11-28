@@ -1,0 +1,59 @@
+# 01. Архитектура (ARCH)
+
+## Назначение
+
+Общее устройство бэкенда: из каких слоёв он состоит, где проходит граница ввода-вывода и
+какие решения приняты на уровне всего проекта.
+
+## Требования
+
+- <a id="arch-001"></a>**ARCH-001.** Бэкенд — пакет `django_markdown_backend`, подключается как
+  `ENGINE = "django_markdown_backend"` в `DATABASES`. Он вспомогательный: обычно это отдельный
+  алиас рядом с основной БД, модели направляются в него роутером Django.
+- <a id="arch-002"></a>**ARCH-002.** Слои (сверху вниз):
+  1. ORM Django (`QuerySet`, `Query`, миграции) — без изменений;
+  2. компиляторы (`compiler.py`) — мост между `Query` и движком;
+  3. движок запросов (`engine/`) — вычисляет разрешённое дерево `Query` в Python;
+  4. хранилище (`storage/`) — клиент iwe, кодек документов, git-репозиторий (dulwich).
+  Ввод-вывод (подпроцессы iwe, файлы, git) есть **только** в слое хранилища.
+- <a id="arch-003"></a>**ARCH-003.** Файлы записей читаются и пишутся только через `iwe`
+  (`find`/`create`/`update`/`delete`/`schema validate`) в режиме JSON. Служебные файлы
+  (`.iwe/config.toml`, `.iwe/schemas/*.yaml`) пишет сам бэкенд.
+- <a id="arch-004"></a>**ARCH-004.** Семантику запросов ORM (трёхзначная логика, join'ы,
+  агрегаты, подзапросы) реализует движок над разрешённым деревом `Query`. Фильтр iwe
+  используется как предварительный отбор ([QRY-010](06-queries.md#qry-010)): он может вернуть
+  лишние документы, но никогда не теряет подходящие; движок всегда перепроверяет условие.
+- <a id="arch-005"></a>**ARCH-005.** Сырой SQL не поддерживается: `cursor.execute()`,
+  `QuerySet.raw()`, `RawSQL`, `extra()`, `RunSQL` бросают `NotSupportedError`.
+- <a id="arch-006"></a>**ARCH-006.** Доступ к одному рабочему клону репозитория сериализован
+  блокировкой ([GIT-006](03-git.md#git-006)). Интерфейс хранилища узкий и явный, чтобы позже
+  заменить блокировку на более тонкую или добавить async без изменения вызывающего кода.
+- <a id="arch-007"></a>**ARCH-007.** Явная ошибка лучше тихой порчи данных: неразбираемые
+  значения, неподдерживаемые выражения, конфликты push — исключения Django
+  (`DataError`, `NotSupportedError`, `OperationalError`, `IntegrityError`).
+- <a id="arch-008"></a>**ARCH-008.** Бэкенд синхронный. Async-методы `QuerySet` работают через
+  стандартную обёртку Django `sync_to_async`.
+- <a id="arch-009"></a>**ARCH-009.** Оптимизация производительности на текущем этапе не цель.
+  Кеширование строк в памяти запланировано отдельной областью спецификации; сейчас каждый
+  запрос читает данные через iwe.
+
+## Интерфейсы
+
+```python
+DATABASES = {
+    "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": "db.sqlite3"},
+    "content": {
+        "ENGINE": "django_markdown_backend",
+        "NAME": "git@github.com:org/content.git",
+        "OPTIONS": {"BRANCH": "main"},
+    },
+}
+DATABASE_ROUTERS = ["myproject.routers.ContentRouter"]
+```
+
+## Ссылки
+
+- Референсы: [`orm-backends/_index.md`](../references/orm-backends/_index.md),
+  [`orm-backends/django-compiler-internals.md`](../references/orm-backends/django-compiler-internals.md),
+  [`git-and-filesystem/iwe-programmatic.md`](../references/git-and-filesystem/iwe-programmatic.md).
+- Тесты: [`../tests/01-architecture.md`](../tests/01-architecture.md).
