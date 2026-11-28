@@ -288,10 +288,19 @@ class SelectPlan:
         self.high: int | None = query.high_mark
         self.distinct = bool(query.distinct)
         if self.combinator:
-            self.parts = [
-                part.get_compiler(connection=compiler.connection, elide_empty=compiler.elide_empty)
-                for part in query.combined_queries
-            ]
+            self.parts = []
+            selected = getattr(query, "selected", None)
+            for part in query.combined_queries:
+                # Like SQLCompiler._get_combinator_part_sql(): the outer values() list
+                # applies to every combined query that has none of its own.
+                if selected is not None and getattr(part, "selected", None) is None:
+                    part = part.clone()
+                    part.set_values(selected)
+                self.parts.append(
+                    part.get_compiler(
+                        connection=compiler.connection, elide_empty=compiler.elide_empty
+                    )
+                )
             self.combinator_all = query.combinator_all
             return
         self.filter = FilterPlan(ec, query, compiler.where)
@@ -362,7 +371,12 @@ class SelectPlan:
         return result
 
     def _combine(self, context: ExecutionContext, outer: Scope | None) -> list[Output]:
-        results = [part.evaluate(context, outer) for part in self.parts]
+        results = []
+        for part in self.parts:
+            try:
+                results.append(part.evaluate(context, outer))
+            except EmptyResultSet:
+                results.append([])  # an empty part contributes no rows
         width = self.col_count
         results = [[row[:width] for row in rows] for rows in results]
         if self.combinator == "union":

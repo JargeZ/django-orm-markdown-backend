@@ -149,15 +149,31 @@ class IweClient:
         self._check(args, result)
         return [line for line in result.stdout.splitlines() if line]
 
-    def create(self, key: str, content: str) -> None:
-        args = ["create", key, "--content", "-", "--strict"]
+    def create(self, key: str, content: str, *, strict: bool = False) -> None:
+        args = ["create", key, "--content", "-"] + (["--strict"] if strict else [])
         result = self._run(args, stdin=content)
         self._check(args, result)
 
-    def update(self, key: str, content: str) -> None:
-        args = ["update", "-k", key, "-c", "-", "--strict", "--quiet"]
+    def update(self, key: str, content: str, *, strict: bool = False) -> None:
+        args = ["update", "-k", key, "-c", "-", "--quiet"] + (["--strict"] if strict else [])
         result = self._run(args, stdin=content)
         self._check(args, result)
+
+    def check_schemas(self, keys: Sequence[str]) -> None:
+        """Validate written documents; violations are a ``DataError`` (SCH-004, WRT-009).
+
+        One ``iwe schema validate`` per statement: iwe compiles every schema of the
+        workspace on each call, so validating documents one by one is much slower.
+        """
+        reports = self.validate(keys)
+        if not reports:
+            return
+        lines = []
+        for report in reports:
+            for violation in report.get("violations", []):
+                path = [str(report.get("key")), *map(str, violation.get("breadcrumb") or [])]
+                lines.append(f"{' › '.join(path)}: {violation.get('message')}")
+        raise DataError("Document schema validation failed:\n" + "\n".join(lines))
 
     def delete(self, keys: Sequence[str]) -> list[str]:
         """Delete documents and return every affected key (deleted and link-cleaned)."""

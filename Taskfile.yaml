@@ -58,7 +58,7 @@ tasks:
     desc: Run pytest only (extra args after --, e.g. `task pytest -- -k foo`)
     deps: [iwe:install]
     cmds:
-      - uv run pytest {{.CLI_ARGS}}
+      - uv run pytest -n auto {{.CLI_ARGS}}
 
   # ------------------------------------------------------------------ tools
   iwe:install:

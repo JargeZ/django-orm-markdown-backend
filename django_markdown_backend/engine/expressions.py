@@ -193,8 +193,18 @@ def _expression_list(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return lambda scope: tuple(part(scope) for part in parts)
 
 
+_COLUMN_SQL = re.compile(r'^"([^"]+)"\."([^"]+)"$')
+
+
 @handles(RawSQL, ExtraWhere)
 def _raw(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    # Django's many-to-many prefetch selects the through table column with
+    # extra(select={...: '"table"."column"'}); that one form is a plain column reference.
+    sql = getattr(expression, "sql", None)
+    match = _COLUMN_SQL.match(sql) if isinstance(sql, str) else None
+    if match is not None and not getattr(expression, "params", ()):
+        alias, column = match.groups()
+        return lambda scope: scope.column(alias, column)
     raise NotSupportedError("Raw SQL (RawSQL, extra()) is not supported by the markdown backend.")
 
 
@@ -375,10 +385,31 @@ def _subquery_rows(
     return rows
 
 
+def _query_values(ec: ExpressionCompiler, query: Query) -> Evaluator:
+    """The first column of a subquery as a list (``x__in=queryset``)."""
+    rows = _subquery_rows(ec, query)
+    memo: list[Any] = [None, None]
+
+    def evaluate(scope: Scope) -> list[Any]:
+        result = rows(scope)
+        if memo[0] is not result:
+            memo[0], memo[1] = result, [row[0] for row in result]
+        values: list[Any] = memo[1]
+        return values
+
+    return evaluate
+
+
 @handles(Query)
 def _query(ec: ExpressionCompiler, query: Any) -> Evaluator:
+    """A query used as an expression is a scalar subquery (first column of the first row)."""
     rows = _subquery_rows(ec, query)
-    return lambda scope: [row[0] for row in rows(scope)]
+
+    def evaluate(scope: Scope) -> Any:
+        result = rows(scope)
+        return result[0][0] if result else None
+
+    return evaluate
 
 
 @handles(Subquery)
@@ -405,6 +436,8 @@ def _exists(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 def _rhs_evaluator(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     """The right-hand side of a lookup, prepared like ``Lookup.process_rhs`` does."""
     rhs = lookup.rhs
+    if isinstance(rhs, Query) and isinstance(lookup, lookups.In):
+        return _query_values(ec, rhs)
     if hasattr(rhs, "resolve_expression"):
         return ec.compile(rhs)
     if getattr(lookup, "get_db_prep_lookup_value_is_iterable", False):

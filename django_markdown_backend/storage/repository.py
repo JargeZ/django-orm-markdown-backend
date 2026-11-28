@@ -260,22 +260,56 @@ class Repository:
                 wanted = self.config.branch.encode() if self.config.branch else None
                 unborn = Ref(b"refs/heads/" + current) not in repo.refs
                 if unborn or (wanted is not None and wanted != current):
-                    remote_branches = set(repo.refs.keys(base=Ref(b"refs/remotes/origin/")))
-                    remote_branches.discard(b"HEAD")
+                    remote_branches = {
+                        name
+                        for name in repo.refs.keys(base=Ref(b"refs/remotes/origin/"))
+                        if name != b"HEAD"
+                    }
                     if remote_branches:
-                        raise ImproperlyConfigured(
-                            f"Branch {self.config.branch!r} not found in "
-                            f"{redact_url(self.config.url)}"
-                        )
-                    # Empty remote: the configured branch (or `main`) gets the first commit.
-                    current = wanted or b"main"
-                    repo.refs.set_symbolic_ref(Ref(b"HEAD"), Ref(b"refs/heads/" + current))
+                        current = self._pick_branch(wanted, remote_branches)
+                        sha = repo.refs[Ref(b"refs/remotes/origin/" + current)]
+                        repo.refs[Ref(b"refs/heads/" + current)] = sha
+                        repo.refs.set_symbolic_ref(Ref(b"HEAD"), Ref(b"refs/heads/" + current))
+                        porcelain.reset(repo, "hard", sha)
+                    else:
+                        # Empty remote: the configured branch, else the remote's HEAD
+                        # branch (local remotes) or `main`, gets the first commit.
+                        current = wanted or self._empty_remote_head() or b"main"
+                        repo.refs.set_symbolic_ref(Ref(b"HEAD"), Ref(b"refs/heads/" + current))
                 self._branch = current
             finally:
                 repo.close()
             os.replace(target, self.path)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
+
+    def _pick_branch(self, wanted: bytes | None, branches: set[bytes]) -> bytes:
+        if wanted is not None:
+            if wanted in branches:
+                return wanted
+        elif len(branches) == 1:
+            return next(iter(branches))
+        else:
+            for name in (b"main", b"master"):
+                if name in branches:
+                    return name
+        listed = ", ".join(sorted(b.decode() for b in branches))
+        what = f"Branch {self.config.branch!r}" if wanted else "The default branch"
+        raise ImproperlyConfigured(
+            f"{what} not found in {redact_url(self.config.url)} (branches: {listed}); "
+            "set OPTIONS['BRANCH']."
+        )
+
+    def _empty_remote_head(self) -> bytes | None:
+        if not is_local(self.config.url):
+            return None
+        try:
+            with Repo(local_path(self.config.url)) as remote:
+                head = remote.refs.read_ref(Ref(b"HEAD")) or b""
+        except Exception:
+            return None
+        name = head.removeprefix(b"ref: refs/heads/")
+        return name if name and name != head else None
 
     def _clone_into(self, target: Path) -> Repo:
         sink = io.BytesIO()

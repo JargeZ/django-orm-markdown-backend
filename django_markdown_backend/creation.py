@@ -28,7 +28,9 @@ class DatabaseCreation(BaseDatabaseCreation):
 
     def _get_test_db_name(self) -> str:
         name = self.connection.settings_dict["TEST"].get("NAME")
-        if name:
+        # An explicit location is used as is. Runners such as pytest-xdist derive names like
+        # "test_<NAME>_gw0"; those are not locations, so a temporary repository is generated.
+        if name and (Path(str(name)).is_absolute() or "://" in str(name)):
             return str(name)
         if self._generated_name is None:
             prefix = f"django-markdown-test-{self.connection.alias}-"

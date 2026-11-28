@@ -23,8 +23,9 @@
   | float | `{type: number}` |
   | decimal | `{type: string, pattern: '^-?\d+(\.\d+)?$'}` |
   | строковые | `{type: string}` + `maxLength` из `max_length` |
-  | date / datetime / time | `{type: string, format: date / date-time / time}` |
-  | duration | `{type: string, format: duration}` |
+  | date / datetime | `{type: string, format: date / date-time}` |
+  | time | `{type: string, pattern: '^\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$'}` (`format: time` требует смещение) |
+  | duration | `{type: string, pattern: ...}` (ISO 8601 с долями секунды; `format: duration` их не допускает) |
   | uuid | `{type: string, format: uuid}` |
   | FK на модель другой базы | тип pk цели |
 

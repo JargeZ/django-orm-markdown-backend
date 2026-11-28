@@ -87,6 +87,7 @@ class TableStore:
             self.session.record(f"create {key}")
             pending[key] = _Pending(row, None, frontmatter, body)
         self._verify(codec, pending)
+        self.iwe.check_schemas(list(pending))
 
     def update(self, codec: ModelCodec, changes: Iterable[tuple[Row, FoundDocument]]) -> None:
         """Rewrite documents whose content changed; foreign keys and sections are kept.
@@ -112,6 +113,7 @@ class TableStore:
             self.session.record(f"update {key}")
             pending[key] = _Pending(row, existing, frontmatter, body)
         self._verify(codec, pending)
+        self.iwe.check_schemas(list(pending))
 
     def delete(self, codec: ModelCodec, keys: Sequence[str]) -> list[str]:
         """Delete documents; return all keys iwe touched (WRT-007)."""

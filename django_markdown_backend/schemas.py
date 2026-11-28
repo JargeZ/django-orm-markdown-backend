@@ -17,6 +17,10 @@ from django_markdown_backend.storage.codec import (
 from django_markdown_backend.storage.workspace import SCHEMA_DIALECT
 
 DECIMAL_PATTERN = r"^-?\d+(\.\d+)?$"
+# JSON Schema "format: time" is RFC 3339 full-time and requires an offset; TimeField is naive.
+TIME_PATTERN = r"^\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$"
+# "format: duration" (RFC 3339) has no fractional seconds; Django writes microseconds.
+DURATION_PATTERN = r"^-?P(\d+D)?(T(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$"
 
 _INTEGER_RANGES: dict[str, tuple[int, int]] = {
     "SmallIntegerField": (-32768, 32767),
@@ -50,9 +54,9 @@ def _base_type(field: Field[Any, Any]) -> dict[str, Any]:
     if kind == "DateTimeField":
         return {"type": "string", "format": "date-time"}
     if kind == "TimeField":
-        return {"type": "string", "format": "time"}
+        return {"type": "string", "pattern": TIME_PATTERN}
     if kind == "DurationField":
-        return {"type": "string", "format": "duration"}
+        return {"type": "string", "pattern": DURATION_PATTERN}
     if kind == "UUIDField":
         return {"type": "string", "format": "uuid"}
     if kind == "BinaryField":

@@ -25,8 +25,8 @@ class Command(BaseCommand):
         for report in reports:
             for violation in report.get("violations", []):
                 count += 1
-                path = violation.get("breadcrumb") or report.get("key")
-                self.stdout.write(f"{path}: {violation.get('message')}")
+                path = [str(report.get("key")), *map(str, violation.get("breadcrumb") or [])]
+                self.stdout.write(f"{' › '.join(path)}: {violation.get('message')}")
         if count:
             raise CommandError(f"{count} schema violation(s) found.", returncode=1)
         self.stdout.write(self.style.SUCCESS("All documents match their schemas."))

@@ -14,6 +14,7 @@ import datetime
 import decimal
 import json
 import math
+import posixpath
 import re
 import urllib.parse
 import uuid
@@ -437,16 +438,22 @@ def encode_section(slot: Slot, value: Any, *, fence_text: bool = False) -> str |
     raise DataError(f"{slot.column}: {kind} is not a section kind")  # pragma: no cover
 
 
-def _link_key(content: str) -> str:
-    for pattern in (_WIKI_LINK, _MD_LINK):
-        match = pattern.match(content)
-        if match:
-            key = urllib.parse.unquote(match.group(1).strip())
-            return key[:-3] if key.endswith(".md") else key
+def _link_key(content: str, document_key: str) -> str:
+    """The key a link points to: wiki links are workspace keys, Markdown links are relative
+    to the document's directory (as iwe and Obsidian resolve them)."""
+    match = _WIKI_LINK.match(content)
+    if match:
+        return match.group(1).strip()
+    match = _MD_LINK.match(content)
+    if match:
+        target = urllib.parse.unquote(match.group(1).strip())
+        target = target[:-3] if target.endswith(".md") else target
+        directory = posixpath.dirname(document_key)
+        return posixpath.normpath(posixpath.join(directory, target)).lstrip("/")
     return content
 
 
-def decode_section(slot: Slot, content: str | None) -> Any:
+def decode_section(slot: Slot, content: str | None, document_key: str = "") -> Any:
     """Section content (``None`` when absent) -> database value."""
     if content is None:
         return None
@@ -476,7 +483,7 @@ def decode_section(slot: Slot, content: str | None) -> Any:
             assert slot.target is not None
             target_pk = slot.target._meta.pk
             assert target_pk is not None
-            key = _link_key(content)
+            key = _link_key(content, document_key)
             prefix = f"{slot.target._meta.db_table}/"
             if key.startswith(prefix):
                 key = key[len(prefix) :]
@@ -505,7 +512,8 @@ class ModelCodec:
     fields_by_column: dict[str, Field[Any, Any]] = field(init=False)
 
     def __post_init__(self) -> None:
-        opts = self.model._meta
+        # A proxy model stores its rows in the table of its concrete model.
+        opts = self.model._meta.concrete_model._meta  # type: ignore[union-attr]
         self.table = opts.db_table
         pk = opts.pk
         if pk is None:  # pragma: no cover - every concrete model has a pk
@@ -560,7 +568,7 @@ class ModelCodec:
             if self.section_slots:
                 parsed = parse_body(body)
                 for slot in self.section_slots:
-                    row[slot.column] = decode_section(slot, parsed.get(slot.name))
+                    row[slot.column] = decode_section(slot, parsed.get(slot.name), key)
         except DataError as exc:
             raise DataError(f"{key}: {exc}") from exc
         return row
