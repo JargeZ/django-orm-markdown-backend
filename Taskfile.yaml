@@ -18,7 +18,7 @@ tasks:
       - task: pytest
 
   check:ci:
-    desc: CI gate - same as `check` but non-mutating, plus Django's own test suite
+    desc: Full local gate - `test`, misc checks and Django's own test suite (not run in GitHub CI)
     cmds:
       - task: test
       - task: check:misc

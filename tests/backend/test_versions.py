@@ -90,7 +90,8 @@ def test_ci_matrix_matches() -> None:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())
     jobs = workflow["jobs"]
     assert jobs["pytest"]["strategy"]["matrix"]["python-version"] == PYTHONS
-    assert jobs["django-suite"]["strategy"]["matrix"]["django"] == list(SUPPORTED)
+    # Django's own test suite runs locally only (TST-009): no job runs a *-suite environment.
+    assert "suite" not in yaml.safe_dump(workflow)
 
 
 def test_skip_registry_versions_are_supported() -> None:

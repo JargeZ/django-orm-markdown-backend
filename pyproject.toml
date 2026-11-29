@@ -3,6 +3,8 @@ name = "django-orm-markdown-backend"
 version = "0.1.0"
 description = "Django ORM backend that stores data as Markdown files"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["django", "database", "backend", "markdown", "git", "obsidian"]
 # Every supported Django version and the Python versions it supports (docs/spec/01-architecture.md
 # ARCH-010); tox.ini checks each combination.
@@ -43,7 +45,7 @@ build-backend = "hatchling.build"
 packages = ["django_markdown_backend"]
 
 [tool.hatch.build.targets.sdist]
-include = ["django_markdown_backend", "README.md"]
+include = ["django_markdown_backend", "README.md", "LICENSE"]
 
 [dependency-groups]
 # What the tests need on every Python and Django of the matrix (tox.ini).

@@ -20,7 +20,8 @@ supports (Python 3.11–3.15). These test gates pass:
   [`tox.ini`](tox.ini), plus Django's `main` branch as an early warning;
 - `task test:django`: Django's own test suite for 80 ORM test apps (about 4,200 tests), run
   against the backend the way django-mongodb-backend does it. `task test:django:matrix`
-  runs it for each supported Django version. The tests the backend cannot pass (mostly raw
+  runs it for each supported Django version. It takes about half an hour per version and
+  runs locally only; GitHub CI runs the other gates. The tests the backend cannot pass (mostly raw
   SQL, plus tests that inspect generated SQL) are listed with reasons in
   [`django_markdown_backend/django_tests.py`](django_markdown_backend/django_tests.py).
 
@@ -227,3 +228,7 @@ task run:demo           # demo project at http://127.0.0.1:8000/admin/ (admin / 
 - [`docs/references/`](docs/references/_index.md): research on existing projects and dependencies
 - [`docs/spec/`](docs/spec/_index.md): library specification (requirements, interfaces, behavior)
 - [`docs/tests/`](docs/tests/_index.md): test scenarios, written before implementation
+
+## License
+
+[MIT](LICENSE).

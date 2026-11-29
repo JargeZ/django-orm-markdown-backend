@@ -43,6 +43,7 @@
   Покрывает: TST-009, ARCH-010
   Тогда env_list и метка suite в tox.ini, факторы django*, requires-python, зависимость django и
     классификаторы в pyproject.toml и матрица CI описывают одну таблицу ARCH-010
+  И CI не запускает тест-сьют Django (только локально)
   Тест: tests/backend/test_versions.py::test_tox_env_list_is_the_support_table
   Тест: tests/backend/test_versions.py::test_tox_django_factors_pin_each_version
   Тест: tests/backend/test_versions.py::test_package_metadata_matches

@@ -41,7 +41,8 @@
   только для других СУБД, GIS, сырого SQL и HTTP не входят). Тесты, которые бэкенд пройти не
   может, перечислены с причиной в `django_markdown_backend/django_tests.py` и подключаются
   через `DatabaseFeatures.django_test_skips` / `django_test_expected_failures`; любое другое
-  падение — ошибка бэкенда. `task check:ci` включает этот прогон. Чтобы `assertNumQueries` и
+  падение — ошибка бэкенда. Прогон локальный, в GitHub CI его нет; `task check:ci` (полный
+  локальный гейт) включает его. Чтобы `assertNumQueries` и
   `CaptureQueriesContext` работали, каждый оператор записывается в `connection.queries_log`
   с SQL-текстом, построенным Django (сам текст не выполняется).
 
@@ -96,7 +97,10 @@
     умолчанию; `task test:matrix -- -e py313-django52` — выбранные среды. `task test:django:matrix`
     — `tox run -m suite`.
   - CI (`.github/workflows/tests.yml`) — задача на каждую версию Python, `tox run -f py3XX`
-    после `python -m tests.git_server up`, плюс задачи `lint` и `suite`.
+    после `python -m tests.git_server up`, плюс задача `lint`. Тест-сьют Django
+    ([TST-007](#tst-007)) в CI не запускается — только локально (`task test:django`,
+    `task test:django:matrix`, `task check:ci`): полный прогон занимает около получаса на
+    версию.
 - <a id="tst-010"></a>**TST-010.** Хуки коммита — pre-commit (`.pre-commit-config.yaml`,
   `task hooks:install` ставит хуки `pre-commit` и `commit-msg`, `task hooks:run` прогоняет их
   по всем файлам):
