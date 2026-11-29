@@ -31,10 +31,19 @@
 - <a id="conn-004"></a>**CONN-004.** При первом подключении проверяется бинарник iwe:
   он должен существовать и иметь версию не ниже `0.36.0`. Иначе — `ImproperlyConfigured`
   с текстом, как установить (`task iwe:install`).
-- <a id="conn-005"></a>**CONN-005.** Учётные данные передаются средствами транспорта: для
-  `https` — в URL (`https://user:token@host/repo.git`), для `ssh` — системный `ssh`
-  (`GIT_SSH_COMMAND`, `~/.ssh/config`). Пароль из URL не попадает в сообщения об ошибках,
-  `repr` подключения и имя каталога клона.
+- <a id="conn-005"></a>**CONN-005.** Учётные данные и параметры транспорта задаются средствами
+  git, у бэкенда своих опций для них нет
+  ([референс](../references/git-and-filesystem/git-server.md#что-проверено-на-dulwich-1222)):
+  - `http`/`https` — Basic auth в URL (`https://user:password@host/repo.git`,
+    `https://x-access-token:TOKEN@host/repo.git`). Сертификат сервера проверяется; свой CA —
+    git-конфиг `http.sslCAInfo` (в `~/.gitconfig` или в файле из `GIT_CONFIG_GLOBAL`), там же
+    `http.sslVerify`, `http.proxy`;
+  - `ssh` — системный `ssh`: ключи, `known_hosts`, порт и псевдонимы хостов из `~/.ssh/config`
+    или из команды `GIT_SSH_COMMAND` (затем `GIT_SSH`, `core.sshCommand`).
+
+  Ошибка транспорта (неверный пароль, отказ в ключе, неизвестный ключ хоста, недоверенный
+  сертификат, нет репозитория) — `OperationalError` с URL без пароля. Пароль из URL не
+  попадает в сообщения об ошибках, `repr` подключения и имя каталога клона.
 - <a id="conn-006"></a>**CONN-006.** Если `PUSH` включён, а `NAME` — локальный не-bare
   репозиторий, у которого выгружена (checked out) рабочая ветка, — `ImproperlyConfigured`:
   push в выгруженную ветку рассинхронизирует рабочее дерево владельца.
@@ -60,5 +69,6 @@
 ## Ссылки
 
 - Референсы: [`git-and-filesystem/dulwich.md`](../references/git-and-filesystem/dulwich.md)
-  (транспорт и схемы URL).
+  (транспорт и схемы URL), [`git-and-filesystem/git-server.md`](../references/git-and-filesystem/git-server.md)
+  (сетевые клиенты dulwich на настоящем git-хосте).
 - Тесты: [`../tests/02-connection.md`](../tests/02-connection.md).

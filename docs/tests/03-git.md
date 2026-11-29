@@ -79,4 +79,67 @@
   Тест: tests/backend/test_git.py::test_unreachable_remote_is_an_operational_error
 ```
 
+## Удалённый git-хост (SSH, HTTP, HTTPS)
+
+Покрываемые требования: CONN-001, CONN-002, CONN-005, GIT-001, GIT-003, GIT-005, TST-008.
+Тесты работают с git-хостом из `compose.yaml` ([TST-008](../spec/11-testing.md#tst-008)):
+каждый тест создаёт новый репозиторий командой `create-repo`. Транспорты: `https` (пароль),
+`https` (токен `x-access-token`), `http`, `ssh://`, `git+ssh://`, scp-форма через псевдоним
+хоста из `ssh_config`.
+
+```gherkin
+Сценарий: Клонирование пустого репозитория, push и fetch по каждому транспорту
+  Покрывает: CONN-001, CONN-005, GIT-001, GIT-003, GIT-005
+  Дано пустой репозиторий на хосте с HEAD на main
+  Когда первый клон пишет строку "a", а второй клон (созданный после) — строку "b"
+  Тогда второй клон видит "a", первый после fetch() видит "a" и "b"
+  И рабочая ветка обоих — main
+  Тест: tests/backend/test_remote.py::test_clone_push_and_fetch
+
+Сценарий: HEAD удалённого репозитория указывает на несуществующую ветку
+  Покрывает: CONN-002, GIT-001
+  Дано пустой репозиторий с HEAD на trunk
+  Когда клон пишет строку
+  Тогда создаётся ветка main (для нелокального пустого репозитория)
+  И следующий клон выбирает main — единственную ветку, хотя HEAD указывает на trunk
+  И BRANCH, которого нет в непустом репозитории, — ImproperlyConfigured со списком веток
+  Тест: tests/backend/test_remote.py::test_remote_head_on_a_missing_branch
+
+Сценарий: Опция BRANCH по сети
+  Покрывает: CONN-002, GIT-001, GIT-005
+  Дано пустой репозиторий
+  Когда клон с BRANCH="content" пишет строку
+  Тогда на хосте появляется ветка content с одним коммитом, другой клон с тем же BRANCH её видит
+  Тест: tests/backend/test_remote.py::test_branch_option_over_the_network
+
+Сценарий: Отклонённый push по сети
+  Покрывает: GIT-005
+  Дано транзакция записала строку, затем другой клон отправил свою
+  Когда транзакция фиксируется
+  Тогда OperationalError "rejected"; после fetch() повтор проходит
+  Тест: tests/backend/test_remote.py::test_rejected_push_over_the_network
+
+Сценарий: Поверхностный клон (DEPTH=1) по сети
+  Покрывает: CONN-002, GIT-001
+  Дано в репозитории два коммита
+  Когда подключается клон с DEPTH=1
+  Тогда в клоне один коммит и файл .git/shallow, а запись из него доходит до хоста
+  Тест: tests/backend/test_remote.py::test_shallow_clone_over_the_network
+
+Сценарий: Ошибки транспорта
+  Покрывает: CONN-005, GIT-001
+  Когда неверный пароль, нет учётных данных, нет репозитория (https и ssh), неизвестный ключ
+    хоста, чужой клиентский ключ или сертификат без доверенного CA
+  Тогда OperationalError; в сообщении нет пароля; каталог клона не остаётся
+  Тест: tests/backend/test_remote.py::test_transport_errors_are_operational_errors
+
+Сценарий: Django-подключение к удалённому репозиторию
+  Покрывает: CONN-001, CONN-005, GIT-004, GIT-005, GIT-010
+  Дано алиас DATABASES с NAME — URL репозитория на хосте (https и ssh)
+  Когда применяются миграции testapp и выполняются create, update, delete и atomic
+  Тогда второй алиас с другим CACHE_DIR видит те же строки после fetch()
+  И atomic с несколькими записями — один коммит на хосте
+  Тест: tests/backend/test_remote.py::test_django_database_over_the_network
+```
+
 Ссылки на примеры: `docs/references/git-and-filesystem/examples/dulwich_commit_push.py`.

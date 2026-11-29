@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError
 from django.db.transaction import TransactionManagementError
@@ -15,15 +14,8 @@ from dulwich import porcelain
 from dulwich.refs import Ref
 from dulwich.repo import Repo
 
-from django_markdown_backend.storage.codec import ModelCodec
-from django_markdown_backend.storage.iwe import IweClient
 from django_markdown_backend.storage.repository import Repository, RepositoryConfig
-from django_markdown_backend.storage.session import Session
-from django_markdown_backend.storage.tables import TableStore
-from tests.testapp.models import Tag
-
-IWE: str = settings.DATABASES["markdown"]["OPTIONS"]["IWE_BINARY"]  # type: ignore[index]
-CODEC = ModelCodec(Tag, "markdown")
+from tests.backend.sessions import connect, slugs, write
 
 
 @pytest.fixture
@@ -31,32 +23,6 @@ def remote(tmp_path: Path) -> Path:
     path = tmp_path / "remote.git"
     Repo.init_bare(str(path), mkdir=True).close()
     return path
-
-
-def connect(remote: Path, cache: Path, **options: Any) -> Session:
-    config = RepositoryConfig(
-        url=str(remote),
-        branch=options.get("branch"),
-        cache_dir=cache,
-        push=options.get("push", True),
-        fetch_interval=options.get("fetch_interval", 600.0),
-        author=b"Test <test@localhost>",
-        depth=None,
-    )
-    repository = Repository(config)
-    iwe = IweClient(IWE, repository.path, 60, journal=repository.journal)
-    repository.ensure_ready()
-    return Session(repository, iwe)
-
-
-def write(session: Session, slug: str, title: str = "t") -> None:
-    with session.writing():
-        TableStore(session).insert(CODEC, [{"slug": slug, "title": title}])
-
-
-def slugs(session: Session) -> list[str]:
-    with session.reading():
-        return [row["slug"] for row in TableStore(session).rows(CODEC)]
 
 
 def commits(remote: Path, branch: bytes = b"master") -> list[str]:

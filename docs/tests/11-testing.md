@@ -1,13 +1,15 @@
 # 11. Тестовый набор и демо-проект
 
-Покрываемые требования: TST-001 … TST-007, DEMO-001 … DEMO-003.
+Покрываемые требования: TST-001 … TST-009, ARCH-010, DEMO-001 … DEMO-003.
 
 ```gherkin
 Сценарий: Гейт task test
-  Покрывает: TST-001, TST-004
+  Покрывает: TST-001, TST-004, TST-008
   Когда запускается task test
   Тогда проходят ruff format --check, ruff check, mypy --strict и pytest -n auto
-  Тест: Taskfile.yaml (задача test)
+  И перед pytest поднимается git-хост, а тесты удалённого репозитория не пропускаются
+    (MARKDOWN_GIT_SERVER=required)
+  Тест: Taskfile.yaml (задачи test, pytest, git-server:up)
 
 Сценарий: Временная тестовая БД на процесс pytest-xdist
   Покрывает: TST-002, TST-003
@@ -20,6 +22,39 @@
   Тогда каждое приложение из django_suite/run.py проходит: падают только тесты, перечисленные
     с причиной в django_markdown_backend/django_tests.py
   Тест: django_suite/run.py (task test:django)
+
+Сценарий: Реестр пропусков сьюта Django зависит от версии
+  Покрывает: TST-007, ARCH-010
+  Дано запись реестра, теста которой нет в установленной версии Django
+  Тогда она не попадает в django_test_skips и django_test_expected_failures
+  И записи SKIPS_BY_VERSION добавляются только для своей версии
+  Тест: tests/backend/test_django_suite.py::test_registry_follows_the_django_version
+  Тест: tests/backend/test_django_suite.py::test_features_use_the_registry
+  Тест: tox.ini (среды py313-django{52,60,61}-suite)
+
+Сценарий: Матрица версий Python и Django
+  Покрывает: TST-009, ARCH-010
+  Дано tox.ini со средами по таблице ARCH-010
+  Когда запускается task test:matrix
+  Тогда pytest проходит в каждой среде; py314-djangomain не влияет на результат
+  Тест: tox.ini (task test:matrix)
+
+Сценарий: Список сред tox совпадает с поддерживаемыми версиями
+  Покрывает: TST-009, ARCH-010
+  Тогда env_list и метка suite в tox.ini, факторы django*, requires-python, зависимость django и
+    классификаторы в pyproject.toml и матрица CI описывают одну таблицу ARCH-010
+  Тест: tests/backend/test_versions.py::test_tox_env_list_is_the_support_table
+  Тест: tests/backend/test_versions.py::test_tox_django_factors_pin_each_version
+  Тест: tests/backend/test_versions.py::test_package_metadata_matches
+  Тест: tests/backend/test_versions.py::test_ci_matrix_matches
+  Тест: tests/backend/test_versions.py::test_skip_registry_versions_are_supported
+
+Сценарий: Git-хост поднимается и выгружает клиентские файлы
+  Покрывает: TST-008
+  Когда выполняется task git-server:up
+  Тогда в .tools/git-server/ есть server.json, client_key (0600), known_hosts, ssh_config,
+    ca.pem и gitconfig, а повторный up переиспользует запущенный хост
+  Тест: tests/backend/test_remote.py (фикстура git_server)
 
 Сценарий: assertNumQueries считает операторы бэкенда
   Покрывает: TST-007

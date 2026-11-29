@@ -61,11 +61,41 @@ tasks:
     cmds:
       - uv run python -m django_suite.run {{.CLI_ARGS}}
 
-  pytest:
-    desc: Run pytest only (extra args after --, e.g. `task pytest -- -k foo`)
+  test:django:matrix:
+    desc: Django's own test suite on every supported Django version (tox label `suite`)
     deps: [iwe:install]
     cmds:
+      - uv run tox run -m suite {{.CLI_ARGS}}
+
+  test:matrix:
+    desc: Run pytest on every Python × Django of tox.ini (`-- -e py313-django52` for some)
+    deps: [iwe:install, git-server:up]
+    env:
+      MARKDOWN_GIT_SERVER: required
+      # A few environments at a time, a few pytest workers each.
+      PYTEST_XDIST_AUTO_NUM_WORKERS: '4'
+    cmds:
+      - uv run tox run-parallel --parallel 4 --parallel-no-spinner {{.CLI_ARGS}}
+
+  pytest:
+    desc: Run pytest only (extra args after --, e.g. `task pytest -- -k foo`)
+    deps: [iwe:install, git-server:up]
+    env:
+      # Tests of the remote repository are part of the gate: no silent skips (TST-008).
+      MARKDOWN_GIT_SERVER: required
+    cmds:
       - uv run pytest -n auto {{.CLI_ARGS}}
+
+  # ------------------------------------------------------------- git host
+  git-server:up:
+    desc: Start (or reuse) the test git host (SSH, HTTP, HTTPS) of compose.yaml
+    cmds:
+      - uv run python -m tests.git_server up
+
+  git-server:down:
+    desc: Stop and remove the test git host
+    cmds:
+      - uv run python -m tests.git_server down
 
   # ------------------------------------------------------------------ tools
   iwe:install:

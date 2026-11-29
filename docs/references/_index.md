@@ -48,6 +48,10 @@
     бинарём `git`.
   - [`git-and-filesystem/iwe.md`](git-and-filesystem/iwe.md) — граф знаний над markdown,
     frontmatter, wiki-ссылки, headless CLI и границы безопасной интеграции.
+  - [`git-and-filesystem/git-server.md`](git-and-filesystem/git-server.md) — минимальный
+    git-хост (SSH, HTTP, HTTPS) в docker compose для тестов удалённого репозитория.
   - [`git-and-filesystem/iwe-programmatic.md`](git-and-filesystem/iwe-programmatic.md) —
     проверенный JSON-интерфейс iwe 0.36 (`find/create/update/delete`, `--strict`,
     `schema validate -f json`), семантика фильтров и нормализация тела.
+- [`version-matrix.md`](version-matrix.md) — матрица версий Python и Django в Django-библиотеках
+  (django-filter, Django REST framework, django-debug-toolbar): tox, факторы, `djangomain`, CI.

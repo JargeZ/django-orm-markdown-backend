@@ -9,7 +9,9 @@
 - <a id="tst-001"></a>**TST-001.** `task test` запускает весь гейт: `ruff format --check`,
   `ruff check`, `mypy` в строгом режиме (`strict = true`, плагин django-stubs) по пакету, тестам и
   демо-проекту, затем `pytest -n auto` (pytest-xdist: у каждого процесса своя тестовая БД,
-  [TST-003](#tst-003)). `task test -- -k expr` передаёт аргументы в pytest.
+  [TST-003](#tst-003)). `task test -- -k expr` передаёт аргументы в pytest. Перед pytest
+  поднимается git-хост [TST-008](#tst-008), и тесты удалённого репозитория в гейте
+  обязательны: без docker `task test` падает. `uv run pytest` без хоста пропускает только их.
 - <a id="tst-002"></a>**TST-002.** Тесты работают с настоящими git-репозиториями (временные
   bare-репозитории) и настоящим бинарником iwe; git и iwe не подменяются моками.
 - <a id="tst-003"></a>**TST-003.** Тестовая БД: `DatabaseCreation` создаёт для алиаса временный
@@ -42,6 +44,59 @@
   падение — ошибка бэкенда. `task check:ci` включает этот прогон. Чтобы `assertNumQueries` и
   `CaptureQueriesContext` работали, каждый оператор записывается в `connection.queries_log`
   с SQL-текстом, построенным Django (сам текст не выполняется).
+
+  Сьют прогоняется для каждой поддерживаемой версии Django ([ARCH-010](01-architecture.md#arch-010),
+  среды `*-suite` в [TST-009](#tst-009)). `SKIPS` и `EXPECTED_FAILURES` называют тесты новейшей
+  версии; те же причины для тестов, которые в старых версиях называются иначе, — в
+  `SKIPS_BY_VERSION[(major, minor)]`. Запись, теста которой нет в установленной версии
+  Django, отбрасывается (Django не смог бы её импортировать); опечатка в имени при этом не
+  прячется: непропущенный тест падает. Журналы — `.tools/django-suite-logs-<версия>/`.
+- <a id="tst-008"></a>**TST-008.** Удалённый git-хост для тестов
+  ([референс](../references/git-and-filesystem/git-server.md)): сервис `git-server` в
+  `compose.yaml`, образ из `docker/git-server/` (Alpine: `sshd` с пользователем `git`, чей
+  login shell — `git-shell`; lighttpd с `git http-backend` за Basic auth на HTTP и HTTPS).
+  - Секреты генерирует контейнер при первом старте: ключ хоста SSH, клиентский ключ (единственный
+    в `authorized_keys`), CA и сертификат сервера (`localhost`, `git-server`, `127.0.0.1`),
+    случайные пароль пользователя `markdown` и токен пользователя `x-access-token`. Все
+    соединения тестов приходят с одного адреса (шлюз сети контейнера), поэтому в `sshd`
+    сняты ограничения `MaxStartups` и `PerSourcePenalties`: иначе параллельные тесты и тесты
+    неудачного входа обрывают чужие соединения.
+  - Порты 22, 80 и 443 публикуются на случайные порты `127.0.0.1`.
+  - `task git-server:up` (`python -m tests.git_server up`, только стандартная библиотека)
+    выполняет `docker compose up -d --build`, ждёт готовности (файл с паролями и открытые
+    порты; healthcheck не используется — rootless Podman его не выполняет) и выгружает
+    клиентскую часть в `.tools/git-server/` (`$MARKDOWN_GIT_SERVER_DIR`): `server.json`
+    (хост, порты, пароль, токен), `client_key`, `known_hosts`, `ssh_config` (псевдоним
+    `markdown-git-server`, `StrictHostKeyChecking yes`, `BatchMode yes`), `ca.pem`, `gitconfig`
+    (`http.sslCAInfo`). Повторный `up` переиспользует запущенный хост, если его образ собран
+    из тех же файлов `docker/git-server/` (тег образа — хэш их содержимого): под Podman
+    `docker compose up` перезапускает работающий контейнер, а перезапуск меняет порты.
+    `task git-server:down` останавливает и удаляет хост.
+  - Репозиторий создаётся командой `ssh git@HOST create-repo NAME [BRANCH]` (git-shell) —
+    `/srv/git/NAME.git` с `HEAD` на `BRANCH` (по умолчанию `main`). Адреса:
+    `ssh://git@127.0.0.1:PORT/srv/git/NAME.git`, `git+ssh://...`, scp-форма
+    `markdown-git-server:NAME.git`, `http(s)://USER:PASSWORD@127.0.0.1:PORT/git/NAME.git`.
+  - Тесты — `tests/backend/test_remote.py`, каждый со своим новым репозиторием; на время теста
+    `GIT_SSH_COMMAND="ssh -F <ssh_config>"` и `GIT_CONFIG_GLOBAL=<gitconfig>`. Если хост не
+    поднят, тесты пропускаются с подсказкой `task git-server:up`; при
+    `MARKDOWN_GIT_SERVER=required` (так их запускают `task test` и tox) — ошибка.
+- <a id="tst-009"></a>**TST-009.** Матрица версий — tox с плагином tox-uv (`tox.ini`,
+  [референс](../references/version-matrix.md)); tox и tox-uv закреплены в `uv.lock`.
+  - Среды pytest повторяют таблицу [ARCH-010](01-architecture.md#arch-010): `py311-django52`,
+    `py{312,313,314}-django{52,60,61}`, `py315-django61`. Версия Django — фактор (`deps`),
+    остальное — группа зависимостей `test`; пакет ставится в среду сборкой wheel. Команда —
+    `pytest -n auto` (аргументы после `--` заменяют `-n auto`).
+  - `py314-djangomain` — Django из ветки `main` с `ignore_outcome = true`: ранний сигнал, гейт не
+    ломает. Пакет в эту среду не ставится (его зависимость `django<6.2` не пускает `main`),
+    тесты импортируют его из корня проекта.
+  - `lint` — ruff и mypy на версиях из `uv.lock`.
+  - Среды `py313-django{52,60,61}-suite` (метка `suite`, не входят в список по умолчанию) —
+    тест-сьют Django этой версии ([TST-007](#tst-007)).
+  - `task test:matrix` поднимает git-хост и запускает `tox run-parallel` по списку по
+    умолчанию; `task test:matrix -- -e py313-django52` — выбранные среды. `task test:django:matrix`
+    — `tox run -m suite`.
+  - CI (`.github/workflows/tests.yml`) — задача на каждую версию Python, `tox run -f py3XX`
+    после `python -m tests.git_server up`, плюс задачи `lint` и `suite`.
 - <a id="demo-001"></a>**DEMO-001.** `demo/` — Django-проект с несколькими приложениями и
   моделями разных видов: связи FK/M2M/O2O и на себя, наследование, pk-slug и UUID, JSON,
   Decimal, даты, `choices`, `MarkdownField` со схемой тела. Пользователи и админка — в SQLite

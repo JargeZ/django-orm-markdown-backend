@@ -157,7 +157,9 @@ def _read_ref(repo: Repo, name: bytes) -> ObjectID | None:
 
 
 def _git_error(action: str, url: str, exc: BaseException) -> OperationalError:
-    return OperationalError(f"git {action} {redact_url(url)} failed: {exc}")
+    # Some dulwich errors have no message (NotGitRepository() for an HTTP 404): name the class.
+    detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    return OperationalError(f"git {action} {redact_url(url)} failed: {detail}")
 
 
 class Repository:
@@ -323,16 +325,24 @@ class Repository:
         try:
             return porcelain.clone(url, str(target), errstream=sink, depth=depth, branch=branch)
         except ValueError:
-            if branch is None:
-                raise
+            # dulwich cannot pick the branch to check out: BRANCH does not exist yet, or the
+            # remote is empty or its HEAD is unknown (git protocol v0 does not announce an
+            # unborn HEAD, e.g. over ssh). Fetch into an empty repository; _clone() decides.
+            pass
         except Exception as exc:
             raise _git_error("clone", url, exc) from exc
-        # The branch does not exist (yet): clone the default state and decide in _clone().
         shutil.rmtree(target, ignore_errors=True)
+        repo = Repo.init(str(target), mkdir=True)
         try:
-            return porcelain.clone(url, str(target), errstream=sink, depth=depth)
+            config = repo.get_config()
+            config.set((b"remote", b"origin"), b"url", url.encode())
+            config.set((b"remote", b"origin"), b"fetch", b"+refs/heads/*:refs/remotes/origin/*")
+            config.write_to_path()
+            porcelain.fetch(repo, "origin", errstream=sink, depth=depth)
         except Exception as exc:
+            repo.close()
             raise _git_error("clone", url, exc) from exc
+        return repo
 
     # ------------------------------------------------------------- cache validity
     def _head_token(self) -> bytes:

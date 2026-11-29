@@ -9,7 +9,12 @@
 
 - <a id="git-001"></a>**GIT-001.** При первом подключении репозиторий клонируется в каталог
   из [CONN-003](02-connection.md#conn-003) (`porcelain.clone`, `depth=DEPTH`). Пустой
-  удалённый репозиторий допустим: ветка `BRANCH` создаётся первым push.
+  удалённый репозиторий допустим: ветка `BRANCH` создаётся первым push. Если dulwich не может
+  выбрать ветку для выгрузки (`BRANCH` ещё нет; удалённый репозиторий пуст или его `HEAD`
+  указывает на несуществующую ветку и протокол об этом не сообщает — так бывает по SSH, где
+  git говорит на протоколе v0), клон создаётся как пустой репозиторий с `origin` и `fetch`,
+  а ветка выбирается по [CONN-002](02-connection.md#conn-002). Поведение одинаково для всех
+  транспортов: локального пути, `ssh`, `http(s)`.
 - <a id="git-002"></a>**GIT-002.** Существующий клон переиспользуется, если его `origin`
   совпадает с нормализованным `NAME`; иначе — `ImproperlyConfigured`. Каталог, который не
   является git-репозиторием, — тоже `ImproperlyConfigured` (бэкенд не удаляет чужие данные).
@@ -67,5 +72,6 @@
 
 ## Ссылки
 
-- Референсы: [`git-and-filesystem/dulwich.md`](../references/git-and-filesystem/dulwich.md).
+- Референсы: [`git-and-filesystem/dulwich.md`](../references/git-and-filesystem/dulwich.md),
+  [`git-and-filesystem/git-server.md`](../references/git-and-filesystem/git-server.md).
 - Тесты: [`../tests/03-git.md`](../tests/03-git.md).

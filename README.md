@@ -9,15 +9,20 @@ ordinary models.
 
 ## Status
 
-Working prototype. Two test gates pass:
+Working prototype. Supported: Django 5.2 LTS, 6.0 and 6.1 on the Python versions each of them
+supports (Python 3.11–3.15). These test gates pass:
 
 - `task test`: ruff, strict mypy and the backend's own pytest suite (CRUD, lookups,
   relations, aggregates, subqueries, transactions, constraints, migrations, git, the iwe
-  layer, the demo admin);
+  layer, the demo admin). It includes clone, push, fetch, conflicts and transport errors
+  against a real git host over HTTPS, HTTP and SSH, which `compose.yaml` starts in Docker;
+- `task test:matrix`: the same pytest suite in every Python × Django environment of
+  [`tox.ini`](tox.ini), plus Django's `main` branch as an early warning;
 - `task test:django`: Django's own test suite for 80 ORM test apps (about 4,200 tests), run
-  against the backend the way django-mongodb-backend does it. The 84 tests the backend
-  cannot pass (mostly raw SQL, plus tests that inspect generated SQL) are listed with
-  reasons in [`django_markdown_backend/django_tests.py`](django_markdown_backend/django_tests.py).
+  against the backend the way django-mongodb-backend does it. `task test:django:matrix`
+  runs it for each supported Django version. The tests the backend cannot pass (mostly raw
+  SQL, plus tests that inspect generated SQL) are listed with reasons in
+  [`django_markdown_backend/django_tests.py`](django_markdown_backend/django_tests.py).
 
 The specification lives in [`docs/spec/`](docs/spec/_index.md), written in Russian.
 
@@ -82,6 +87,12 @@ DATABASES = {
 }
 ```
 
+Credentials and transport settings are plain git settings:
+
+- HTTPS: a user and password or token in the URL. For a private CA, set `http.sslCAInfo` in the
+  git config of the process (`~/.gitconfig`, or the file `GIT_CONFIG_GLOBAL` names);
+- SSH: the system `ssh` with `~/.ssh/config`, or the command in `GIT_SSH_COMMAND`.
+
 Route your content apps to the alias with a database router. Then use:
 
 - `django_markdown_backend.fields.MarkdownField` and `YAMLField`;
@@ -92,14 +103,20 @@ Route your content apps to the alias with a database router. Then use:
 
 ## Development
 
-Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev/).
+Requires [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/) and Docker with
+Compose (or Podman) for the test git host.
 
 ```sh
 uv sync
-task test       # ruff, strict mypy, pytest (installs the pinned iwe into .tools/)
-task test:django  # Django's own test suite against the backend (-- app ... for a subset)
-task run:demo   # demo project at http://127.0.0.1:8000/admin/ (admin / admin)
+task test               # ruff, strict mypy, pytest (installs iwe, starts the git host)
+task test:matrix        # pytest on every Python × Django of tox.ini (-- -e py313-django52)
+task test:django        # Django's own test suite against the backend (-- app ... for a subset)
+task test:django:matrix # Django's own test suite on every supported Django version
+task git-server:down    # stop the test git host
+task run:demo           # demo project at http://127.0.0.1:8000/admin/ (admin / admin)
 ```
+
+`uv run pytest` works without Docker: it skips only the tests of the remote repository.
 
 ## Documentation
 
