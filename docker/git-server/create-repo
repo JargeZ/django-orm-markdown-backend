@@ -1,0 +1,15 @@
+#!/bin/sh
+# git-shell command: create an empty bare repository /srv/git/NAME.git whose HEAD points to
+# INITIAL_BRANCH (default: main).
+#
+#   ssh git@HOST create-repo NAME [INITIAL_BRANCH]
+set -eu
+name=${1:?usage: create-repo NAME [INITIAL_BRANCH]}
+branch=${2:-main}
+case $name in
+    '' | .* | *[!A-Za-z0-9._-]*)
+        echo "create-repo: invalid repository name: $name" >&2
+        exit 2
+        ;;
+esac
+git init --quiet --bare --initial-branch="$branch" "/srv/git/$name.git"

@@ -257,7 +257,7 @@ elif parsed.scheme in ("git+ssh", "ssh"):
   построен на `urllib3.PoolManager` (можно передать свой через `pool_manager=`).
   `AbstractHttpGitClient.__init__` принимает `username`/`password` как обычные kwargs
   ([`dulwich/client.py#L4529-L4560`](https://github.com/jelmer/dulwich/blob/b84b2ad43a5754054d812fa035b5fdcc68df4c29/dulwich/client.py#L4529-L4560)).
-- Учётные данные можно **встроить прямо в URL** (`https://user:token@host/repo.git`) — метод
+- Учётные данные можно **встроить прямо в URL** (`https://<user>:<token>@<host>/repo.git`) — метод
   `from_parsedurl()` явно достаёт `parsedurl.username`/`.password`, снимает URL-кодирование
   (`unquote`) и вырезает их из итогового `base_url`, при этом **явные kwargs `username=`/`password=`
   всегда имеют приоритет над тем, что было в самой строке URL**

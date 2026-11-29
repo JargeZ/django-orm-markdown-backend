@@ -1,0 +1,13 @@
+# Services for the test suite. Start them with `task git-server:up` (docs/spec/11-testing.md).
+services:
+  # Minimal git host: SSH (git-shell) and smart HTTP/HTTPS (git http-backend), TST-008.
+  git-server:
+    build: docker/git-server
+    # tests/git_server.py tags the image with a hash of docker/git-server/ and reuses a running
+    # container built from the same files.
+    image: django-markdown-backend-git-server:${GIT_SERVER_TAG:-latest}
+    # Random free ports on the loopback interface; tests/git_server.py reads them back.
+    ports:
+      - "127.0.0.1::22"
+      - "127.0.0.1::80"
+      - "127.0.0.1::443"

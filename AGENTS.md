@@ -33,4 +33,11 @@ root-level README/AGENTS files in English.
 
 - `uv sync` installs dependencies.
 - `task check` runs the local gate: ruff format and fix, mypy, `uv lock --check`, pytest.
-- `task test -- -k <expr>` runs a subset of the tests.
+- `task test -- -k <expr>` runs a subset of the tests. The gate starts the test git host
+  (`task git-server:up`, Docker); `task test:matrix` runs pytest on every Python × Django.
+- `task hooks:install` installs the commit hooks (secret scanners, ruff, Conventional
+  Commits); TruffleHog must be on `PATH`.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+(`feat:`, `fix:`, `docs:`, `test:`, ...); the `commit-msg` hook checks them. Write example
+credentials as `https://<user>:<password>@<host>/...`, never as real-looking values.

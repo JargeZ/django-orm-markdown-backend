@@ -34,6 +34,9 @@
     устройство ORM-бэкенда MongoDB для Django.
   - [`orm-backends/django-async-backend.md`](orm-backends/django-async-backend.md) —
     экспериментальный async-бэкенд PostgreSQL для Django.
+  - [`orm-backends/django-compiler-internals.md`](orm-backends/django-compiler-internals.md) —
+    точки встраивания не-SQL бэкенда в компилятор Django 6.1 (`pre_sql_setup`, форматы
+    `execute_sql`, агрегация, подзапросы, транзакции) и сравнение с django-mock-queries.
 - [`git-and-filesystem/_index.md`](git-and-filesystem/_index.md) — доступ к git-репозиторию
   (shallow-чекаут, commit+push, поиск, транспорт `ssh`/`https`/локальный путь) через dulwich и
   GitPython, и отдельно — [iwe](https://github.com/iwe-org/iwe) как кандидат в основной слой
@@ -45,3 +48,10 @@
     бинарём `git`.
   - [`git-and-filesystem/iwe.md`](git-and-filesystem/iwe.md) — граф знаний над markdown,
     frontmatter, wiki-ссылки, headless CLI и границы безопасной интеграции.
+  - [`git-and-filesystem/git-server.md`](git-and-filesystem/git-server.md) — минимальный
+    git-хост (SSH, HTTP, HTTPS) в docker compose для тестов удалённого репозитория.
+  - [`git-and-filesystem/iwe-programmatic.md`](git-and-filesystem/iwe-programmatic.md) —
+    проверенный JSON-интерфейс iwe 0.36 (`find/create/update/delete`, `--strict`,
+    `schema validate -f json`), семантика фильтров и нормализация тела.
+- [`version-matrix.md`](version-matrix.md) — матрица версий Python и Django в Django-библиотеках
+  (django-filter, Django REST framework, django-debug-toolbar): tox, факторы, `djangomain`, CI.

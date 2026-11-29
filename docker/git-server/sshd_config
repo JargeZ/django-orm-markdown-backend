@@ -1,0 +1,19 @@
+# Key-only SSH access for the `git` user; its login shell git-shell allows only git commands
+# and the commands in ~/git-shell-commands.
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+AllowUsers git
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthorizedKeysFile .ssh/authorized_keys
+DisableForwarding yes
+PermitTTY no
+UseDNS no
+PrintMotd no
+LogLevel INFO
+# Parallel tests open many connections at once, all from one address (the container network
+# gateway), and some fail authentication on purpose: no connection limits, no penalties.
+MaxStartups 500
+PerSourcePenalties no
