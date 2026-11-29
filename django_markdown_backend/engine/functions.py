@@ -595,7 +595,10 @@ def _uuid4(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 @handles(optional(f, "UUID7"))  # Django 6.1+
 def _uuid7(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     if not ec.connection.features.supports_uuid7_function:
-        raise NotSupportedError("UUID7 on the markdown backend requires Python 3.14 or later.")
+        raise NotSupportedError(
+            "UUID7 is not supported on this database backend. The markdown backend needs "
+            "Python 3.14 or later (uuid.uuid7())."
+        )
     if expression.get_source_expressions():
         raise NotSupportedError(
             "The shift argument to UUID7 is not supported on this database backend."

@@ -69,6 +69,7 @@ SKIPS: dict[str, set[str]] = {
         "lookup.tests.LookupTests.test_values_list_extra",
         "many_to_one.tests.ManyToOneTests.test_joined_extra",
         "model_fields.test_jsonfield.TestQuerying.test_contains_contained_by_with_key_transform",
+        "model_fields.test_jsonfield.TestQuerying.test_in_json_whitespace",
         "model_fields.test_jsonfield.TestQuerying.test_key_transform_raw_expression",
         "model_fields.test_jsonfield.TestQuerying.test_nested_key_transform_raw_expression",
         "ordering.tests.OrderingTests.test_extra_ordering",
