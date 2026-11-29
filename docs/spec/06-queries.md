@@ -31,7 +31,8 @@
   `OneToOneField`, `ManyToManyField` (через промежуточную таблицу), обратные связи,
   наследование моделей, `FilteredRelation`. Многозначные связи размножают строки как в SQL.
 - <a id="qry-006"></a>**QRY-006.** Агрегаты `Count` (включая `Count("*")`), `Sum`, `Avg`, `Min`,
-  `Max`, `StdDev`, `Variance` с `distinct=True`, `filter=Q(...)`, `default=`. Группировка —
+  `Max`, `StdDev`, `Variance`, `StringAgg` и `AnyValue` (Django 6.0+), `BitAnd`, `BitOr`,
+  `BitXor` (Django 6.1+) с `distinct=True`, `filter=Q(...)`, `default=`. Группировка —
   как в SQL-бэкендах (`values(...).annotate(...)`), `HAVING` — фильтр по агрегатам. Агрегат без
   группировки по пустому набору даёт одну строку (`Count` = 0, остальные `NULL`).
 - <a id="qry-007"></a>**QRY-007.** Выражения: `F`, `Value`, арифметика (`+ - * / % **`, для дат —
@@ -41,8 +42,10 @@
   `LTrim`, `RTrim`, `Replace`, `Reverse`, `Repeat`, `LPad`, `RPad`, `StrIndex`, `Chr`, `Ord`,
   `MD5`, `SHA*`), математические (`Abs`, `Ceil`, `Floor`, `Round`, `Mod`, `Power`, `Sqrt`, `Exp`,
   `Ln`, `Log`, `Sign`, тригонометрия, `Pi`, `Random`), даты (`Extract*`, `Trunc*`, `Now`), JSON
-  (`KT`, `JSONObject`). Целочисленное деление отбрасывает дробную часть к нулю, деление на ноль —
-  `DataError`.
+  (`KT`, `JSONObject`), `UUID4` и `UUID7` (Django 6.1+; `UUID7` — на Python 3.14+, где есть
+  `uuid.uuid7()`, иначе `NotSupportedError`, как в SQLite-бэкенде Django; аргумент `shift` —
+  `NotSupportedError`). Целочисленное деление отбрасывает дробную часть к нулю, деление на
+  ноль — `DataError`.
 - <a id="qry-008"></a>**QRY-008.** Комбинированные запросы: `union` (с `all=True` и без),
   `intersection`, `difference`, с сортировкой и срезом результата.
 - <a id="qry-009"></a>**QRY-009.** Не поддерживаются (явная `NotSupportedError`): `extra()`,

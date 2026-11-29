@@ -25,6 +25,7 @@ from django.db.models import (
     Value,
     Variance,
     When,
+    aggregates,
 )
 from django.db.models.functions import (
     Abs,
@@ -307,3 +308,22 @@ def test_f_expression_updates(library: dict[str, object]) -> None:
     assert sorted(Book.objects.values_list("pages", flat=True)) == [301, 350, 448, 528]
     Writer.objects.update(age=F("age") * 2 - 10)
     assert Writer.objects.get(name="James Bennett").age == 48
+
+
+@pytest.mark.skipif(not hasattr(aggregates, "StringAgg"), reason="StringAgg is Django 6.0+")
+def test_string_agg_and_any_value(library: dict[str, object]) -> None:
+    result = Writer.objects.filter(age__lt=40).aggregate(
+        names=aggregates.StringAgg("name", Value(", "), order_by="age"),
+        some=aggregates.AnyValue("age"),
+    )
+    assert result["names"] == "James Bennett, Adrian Holovaty, Jacob Kaplan-Moss"
+    assert result["some"] in {29, 34, 35}
+
+
+@pytest.mark.skipif(not hasattr(aggregates, "BitAnd"), reason="Bit aggregates are Django 6.1+")
+def test_bit_aggregates(library: dict[str, object]) -> None:
+    # Ages 34, 35, 45 and 29.
+    result = Writer.objects.aggregate(
+        all=aggregates.BitAnd("age"), any=aggregates.BitOr("age"), odd=aggregates.BitXor("age")
+    )
+    assert result == {"all": 34 & 35 & 45 & 29, "any": 34 | 35 | 45 | 29, "odd": 34 ^ 35 ^ 45 ^ 29}

@@ -51,6 +51,15 @@ class DatabaseOperations(BaseDatabaseOperations):
     def max_name_length(self) -> int | None:
         return None
 
+    def return_insert_columns(self, fields: Sequence[Any]) -> tuple[str, tuple[Any, ...]]:
+        """``RETURNING`` text of the query log on Django 5.2 (6.0+ has returning_columns())."""
+        if not fields:
+            return "", ()
+        columns = [
+            f"{self.quote_name(f.model._meta.db_table)}.{self.quote_name(f.column)}" for f in fields
+        ]
+        return "RETURNING " + ", ".join(columns), ()
+
     def no_limit_value(self) -> str | None:
         return None
 

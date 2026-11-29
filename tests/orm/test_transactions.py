@@ -39,12 +39,14 @@ def test_nested_atomic_savepoints() -> None:
 
 
 def test_manual_savepoints() -> None:
+    # savepoint_create() is the Django 6.1 name of savepoint().
+    savepoint_create = getattr(transaction, "savepoint_create", transaction.savepoint)
     with transaction.atomic(using="markdown"):
         Author.objects.create(name="a")
-        sid = transaction.savepoint_create(using="markdown")
+        sid = savepoint_create(using="markdown")
         Author.objects.create(name="b")
         transaction.savepoint_rollback(sid, using="markdown")
-        sid2 = transaction.savepoint_create(using="markdown")
+        sid2 = savepoint_create(using="markdown")
         Author.objects.create(name="c")
         transaction.savepoint_commit(sid2, using="markdown")
     assert names() == ["a", "c"]

@@ -5,9 +5,21 @@ select_related, prefetch_related, filtered_relation, null_fk)."""
 from __future__ import annotations
 
 import datetime
+import sys
 
 import pytest
-from django.db.models import Count, Exists, F, FilteredRelation, OuterRef, Prefetch, Q, Subquery
+from django.db import NotSupportedError
+from django.db.models import (
+    Count,
+    Exists,
+    F,
+    FilteredRelation,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    functions,
+)
 from django.db.models.functions import Lower
 
 from tests.testapp.models import (
@@ -217,6 +229,18 @@ def test_subqueries(data: dict[str, object]) -> None:
     ]
 
 
+def test_in_with_subquery_and_expression(data: dict[str, object]) -> None:
+    # x__in=Subquery(...) is every row of the subquery (Django 5.2 keeps the Subquery object).
+    editors = Subquery(Article.objects.filter(editor__isnull=False).values("editor"))
+    assert [a.name for a in Author.objects.filter(pk__in=editors)] == ["Bob"]
+    # x__in=<expression> is `x IN (expression)`: one value (Django's own suite before 6.1).
+    wrote = Article.objects.filter(author__in=OuterRef("pk"))
+    assert [a.name for a in Author.objects.filter(Exists(wrote)).order_by("name")] == [
+        "Ann",
+        "Bob",
+    ]
+
+
 def test_filtered_relation(data: dict[str, object]) -> None:
     authors = (
         Author.objects.annotate(
@@ -261,3 +285,16 @@ def test_values_annotate_group_by(data: dict[str, object]) -> None:
     assert [(a.name, a.n) for a in counts] == [("Ann", 2), ("Bob", 1)]
     distinct = Author.objects.annotate(t=Count("articles__tags", distinct=True)).get(name="Ann")
     assert distinct.t == 2
+
+
+@pytest.mark.skipif(not hasattr(functions, "UUID4"), reason="UUID4 and UUID7 are Django 6.1+")
+def test_uuid_functions() -> None:
+    Author.objects.create(name="Ann")
+    four = Author.objects.annotate(u=functions.UUID4()).get()
+    assert four.u.version == 4
+    seven = Author.objects.annotate(u=functions.UUID7())
+    if sys.version_info >= (3, 14):
+        assert seven.get().u.version == 7
+    else:  # uuid.uuid7() is new in Python 3.14
+        with pytest.raises(NotSupportedError, match=r"Python 3\.14"):
+            seven.get()

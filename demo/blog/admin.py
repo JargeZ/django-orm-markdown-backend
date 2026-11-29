@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db import models
 
 from demo.blog.models import Author, Comment, Post, Tag
 
@@ -11,6 +12,8 @@ class CommentInline(admin.TabularInline):  # type: ignore[type-arg]
 
 @admin.register(Author)
 class AuthorAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+    # Django 5.2 warns unless the scheme of scheme-less URLs is explicit.
+    formfield_overrides = {models.URLField: {"assume_scheme": "https"}}
     list_display = ["name", "email", "joined", "is_staff"]
     list_filter = ["is_staff", "joined"]
     search_fields = ["name", "email"]

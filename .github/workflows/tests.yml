@@ -1,0 +1,52 @@
+# The test matrix of tox.ini, one job per Python version (docs/spec/11-testing.md TST-009).
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Tests of the remote repository must not be skipped silently (TST-008).
+  MARKDOWN_GIT_SERVER: required
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv run --locked tox run -e lint
+
+  pytest:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: ./scripts/install-iwe.sh
+      - run: python3 -m tests.git_server up
+      - name: tox run -f py${{ matrix.python-version }}
+        run: uv run --locked tox run -f "py$(echo '${{ matrix.python-version }}' | tr -d .)"
+
+  django-suite:
+    name: Django ${{ matrix.django }} test suite
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        django: ["5.2", "6.0", "6.1"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: ./scripts/install-iwe.sh
+      - name: tox run -e py313-django${{ matrix.django }}-suite
+        run: uv run --locked tox run -e "py313-django$(echo '${{ matrix.django }}' | tr -d .)-suite"

@@ -32,7 +32,8 @@
 
 Сценарий: JSON lookup'ы и JSON null
   Покрывает: QRY-003, QRY-011, FMT-014
-  Тогда filter(data=None) находит JSON null, а data__isnull=True — SQL NULL
+  Тогда filter(data=JSONNull()) (в Django 5.2 и 6.0 — filter(data=None)) находит JSON null,
+    а data__isnull=True — SQL NULL
   Тест: tests/orm/test_lookups.py::test_json_lookups
   Тест: tests/orm/test_lookups.py::test_json_null_is_not_sql_null
 
@@ -70,6 +71,8 @@
   Тест: tests/orm/test_aggregation.py::test_group_by_values
   Тест: tests/orm/test_aggregation.py::test_conditional_aggregation
   Тест: tests/orm/test_queries.py::test_values_annotate_group_by
+  Тест: tests/orm/test_aggregation.py::test_string_agg_and_any_value (Django 6.0+)
+  Тест: tests/orm/test_aggregation.py::test_bit_aggregates (Django 6.1+)
 
 Сценарий: Выражения и функции
   Покрывает: QRY-007
@@ -81,6 +84,13 @@
   Тест: tests/orm/test_aggregation.py::test_date_functions
   Тест: tests/orm/test_aggregation.py::test_f_expression_updates
 
+Сценарий: UUID4 и UUID7
+  Покрывает: QRY-007, ARCH-010
+  Дано Django 6.1+
+  Тогда UUID4() даёт UUID версии 4
+  И UUID7() даёт UUID версии 7 на Python 3.14+, а на более старом Python — NotSupportedError
+  Тест: tests/orm/test_queries.py::test_uuid_functions
+
 Сценарий: Комбинированные запросы
   Покрывает: QRY-008
   Тогда values_list() после union() применяется ко всем частям
@@ -89,6 +99,13 @@
 Сценарий: Подзапросы
   Покрывает: QRY-012
   Тест: tests/orm/test_queries.py::test_subqueries
+
+Сценарий: IN с подзапросом и с выражением
+  Покрывает: QRY-003, QRY-012, ARCH-010
+  Тогда pk__in=Subquery(qs) — все строки подзапроса (в Django 5.2 правая часть остаётся
+    объектом Subquery, с 6.0 — Query)
+  И author__in=OuterRef("pk") — одно значение, как `author_id IN (outer.id)` в SQL
+  Тест: tests/orm/test_queries.py::test_in_with_subquery_and_expression
 
 Сценарий: Предварительный отбор в iwe
   Покрывает: QRY-010

@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db import models
 
 from demo.catalog.models import Category, DigitalProduct, Product, Review
 
@@ -26,6 +27,8 @@ class ProductAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
 @admin.register(DigitalProduct)
 class DigitalProductAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+    # Django 5.2 warns unless the scheme of scheme-less URLs is explicit.
+    formfield_overrides = {models.URLField: {"assume_scheme": "https"}}
     list_display = ["sku", "name", "price", "size_mb"]
     search_fields = ["name"]
 

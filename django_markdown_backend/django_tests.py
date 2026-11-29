@@ -4,9 +4,19 @@
 when Django's ``tests/runtests.py`` runs against the backend (``task test:django``,
 docs/spec/11-testing.md TST-007). Every entry has a reason; a test that fails for any other
 reason is a backend bug.
+
+``SKIPS`` and ``EXPECTED_FAILURES`` name tests of the newest supported Django version; the
+same reasons for older versions, whose tests are named differently, are in
+``SKIPS_BY_VERSION``. Entries whose test does not exist in the installed Django version are
+dropped (Django would fail to import them).
 """
 
 from __future__ import annotations
+
+from django.conf import settings
+from django.utils.module_loading import import_string
+
+from django_markdown_backend.compat import DJANGO_VERSION
 
 RAW_SQL = "Raw SQL (raw(), extra(), RawSQL, cursor()) is not supported (ARCH-005)."
 SQL_RENDERING = (
@@ -141,3 +151,47 @@ SKIPS: dict[str, set[str]] = {
 EXPECTED_FAILURES: set[str] = {
     "queries.test_explain.ExplainUnsupportedTests.test_message",
 }
+
+# Django 6.1 split these tests into a part with extra() (named *_extra, in SKIPS) and a part
+# without it; before 6.1 the whole test uses extra().
+_EXTRA_BEFORE_6_1 = {
+    "aggregation_regress.tests.AggregationTests.test_more_more",
+    "aggregation_regress.tests.AggregationTests.test_more_more_more",
+    "lookup.tests.LookupTests.test_values",
+    "lookup.tests.LookupTests.test_values_list",
+    "many_to_one.tests.ManyToOneTests.test_selects",
+    "queries.tests.Queries1Tests.test_ticket7235",
+    "queries.tests.Queries5Tests.test_ordering",
+}
+
+# The same reasons for tests that older Django versions name differently.
+SKIPS_BY_VERSION: dict[tuple[int, int], dict[str, set[str]]] = {
+    (5, 2): {RAW_SQL: _EXTRA_BEFORE_6_1},
+    (6, 0): {RAW_SQL: _EXTRA_BEFORE_6_1},
+}
+
+
+def _exists(test_name: str) -> bool:
+    """Whether ``app.module.Class.method`` exists; tests of other apps are kept as is."""
+    if test_name.split(".", 1)[0] not in settings.INSTALLED_APPS:
+        return True  # Django skips the entries of apps it does not run
+    case_name, _, method = test_name.rpartition(".")
+    try:
+        case = import_string(case_name)
+    except ImportError:
+        return False
+    return hasattr(case, method)
+
+
+def skips() -> dict[str, set[str]]:
+    """Skipped tests of the installed Django version, by reason."""
+    merged: dict[str, set[str]] = {}
+    for registry in (SKIPS, SKIPS_BY_VERSION.get(DJANGO_VERSION, {})):
+        for reason, tests in registry.items():
+            merged.setdefault(reason, set()).update(t for t in tests if _exists(t))
+    return {reason: tests for reason, tests in merged.items() if tests}
+
+
+def expected_failures() -> set[str]:
+    """Expected failures of the installed Django version."""
+    return {test for test in EXPECTED_FAILURES if _exists(test)}

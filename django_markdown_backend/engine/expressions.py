@@ -12,14 +12,12 @@ import datetime
 import decimal
 import json
 import operator
-import os
 import re
-import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from django.db import DataError, NotSupportedError
-from django.db.models import JSONField, lookups
+from django.db.models import JSONField, expressions, lookups
 from django.db.models.expressions import (
     Case,
     Col,
@@ -29,7 +27,6 @@ from django.db.models.expressions import (
     Exists,
     ExpressionList,
     ExpressionWrapper,
-    JSONNull,
     NegatedExpression,
     OrderBy,
     RawSQL,
@@ -46,8 +43,8 @@ from django.db.models.fields import tuple_lookups
 from django.db.models.sql.compiler import PositionRef
 from django.db.models.sql.query import Query
 from django.db.models.sql.where import AND, OR, XOR, ExtraWhere, NothingNode, WhereNode
-from django.utils.deprecation import RemovedInDjango70Warning, django_file_prefixes
 
+from django_markdown_backend.compat import optional, warn_json_null_exact
 from django_markdown_backend.engine.values import (
     MISSING,
     Truth,
@@ -76,10 +73,13 @@ H = TypeVar("H", bound=Handler)
 _HANDLERS: dict[type, Handler] = {}
 
 
-def handles(*classes: type) -> Callable[[H], H]:
+def handles(*classes: type | None) -> Callable[[H], H]:
+    """Register a handler; ``None`` stands for a class this Django version lacks."""
+
     def register(handler: H) -> H:
         for cls in classes:
-            _HANDLERS[cls] = handler
+            if cls is not None:
+                _HANDLERS[cls] = handler
         return handler
 
     return register
@@ -150,7 +150,7 @@ def _value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return constant(value)
 
 
-@handles(JSONNull)
+@handles(optional(expressions, "JSONNull"))  # Django 6.1+
 def _json_null(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return constant(JSON_NULL)
 
@@ -537,8 +537,11 @@ def _rhs_evaluator(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
             parts = [transformed(v) for v in rhs]
             return lambda scope: [part(scope) for part in parts]
         return transformed(rhs)
-    if isinstance(rhs, Query) and isinstance(lookup, lookups.In):
-        return _query_values(ec, rhs)
+    if isinstance(lookup, lookups.In):
+        if isinstance(rhs, Query):
+            return _query_values(ec, rhs)
+        if isinstance(rhs, Subquery):  # Django 5.2 keeps x__in=Subquery(...) as is
+            return _query_values(ec, rhs.query)
     if hasattr(rhs, "resolve_expression"):
         return ec.compile(rhs)
     if getattr(lookup, "get_db_prep_lookup_value_is_iterable", False):
@@ -694,10 +697,16 @@ def _in_lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
 
         return json_member
     memo: list[Any] = [None, None]  # [values object, membership set or None]
+    # `x IN (expression)`: an expression on the right (OuterRef("pk"), F("y")) is one value.
+    expression_rhs = hasattr(lookup.rhs, "resolve_expression") and not isinstance(
+        lookup.rhs, Query | Subquery
+    )
 
     def evaluate(scope: Scope) -> Truth:
         left = lhs(scope)
         values = rhs(scope)
+        if expression_rhs and not isinstance(values, list | tuple | set | frozenset):
+            values = [values]
         if is_null(left):
             return None
         if memo[0] is not values:
@@ -814,13 +823,7 @@ def json_equal(a: Any, b: Any) -> bool:
 @handles(json_fields.JSONExact)
 def _json_exact(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     if lookup.rhs is None and not isinstance(lookup.lhs, json_fields.KeyTransform):
-        warnings.warn(  # the deprecation JSONExact.process_rhs() emits in SQL backends
-            "Using None as the right-hand side of an exact lookup on JSONField to mean JSON "
-            "scalar 'null' is deprecated. Use JSONNull() instead (or use the __isnull lookup "
-            "if you meant SQL NULL).",
-            RemovedInDjango70Warning,
-            skip_file_prefixes=(*django_file_prefixes(), os.path.dirname(__file__)),
-        )
+        warn_json_null_exact(__file__)  # what JSONExact.process_rhs() emits in SQL backends
     lhs = ec.compile(lookup.lhs)
     rhs = _rhs_evaluator(ec, lookup)
 

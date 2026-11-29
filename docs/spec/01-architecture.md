@@ -40,6 +40,25 @@
   откатом по журналу, fetch с изменениями и коммитом другого процесса в тот же клон
   (проверка HEAD клона перед каждым оператором под блокировкой). Запись стоит дороже:
   каждый оператор — несколько вызовов iwe и одна проверка схем.
+- <a id="arch-010"></a>**ARCH-010.** Поддерживаемые версии — все поддерживаемые версии Django и
+  версии Python, которые поддерживает каждая из них
+  ([референс](../references/version-matrix.md)):
+
+  | Django | Python |
+  |---|---|
+  | 5.2 LTS | 3.11, 3.12, 3.13, 3.14 |
+  | 6.0 | 3.12, 3.13, 3.14 |
+  | 6.1 | 3.12, 3.13, 3.14, 3.15 |
+
+  Зависимость пакета — `django>=5.2,<6.2`, `requires-python = ">=3.11"`; Python 3.10 не
+  поддерживается (срок его поддержки закончился). Различия версий собраны в
+  `django_markdown_backend/compat.py`: выражения, которых нет в старой версии Django
+  (`JSONNull`, `BitAnd`/`BitOr`/`BitXor`, `UUID4`/`UUID7` — 6.1; `StringAgg`, `AnyValue` —
+  6.0), ищутся по имени, и вычислитель регистрируется, только если класс есть. Поведение,
+  которое зависит от версии Django, повторяет SQL-бэкенды этой версии: например, `exact=None`
+  на `JSONField` означает JSON `null` и предупреждение о депрекации выдаётся только в 6.1,
+  где появился `JSONNull()`; фильтр агрегата в 5.2 — сам `Q`, в 6.0+ — обёртка
+  `AggregateFilter`. Совместимость проверяет матрица [TST-009](11-testing.md#tst-009).
 
 ## Интерфейсы
 
@@ -58,6 +77,10 @@ DATABASE_ROUTERS = ["myproject.routers.ContentRouter"]
 ## Ссылки
 
 - Референсы: [`orm-backends/_index.md`](../references/orm-backends/_index.md),
+  [`version-matrix.md`](../references/version-matrix.md),
   [`orm-backends/django-compiler-internals.md`](../references/orm-backends/django-compiler-internals.md),
   [`git-and-filesystem/iwe-programmatic.md`](../references/git-and-filesystem/iwe-programmatic.md).
-- Тесты: [`../tests/01-architecture.md`](../tests/01-architecture.md).
+- Тесты: общие требования проверяются сценариями других областей; ARCH-010 —
+  [`../tests/11-testing.md`](../tests/11-testing.md) (матрица версий) и
+  [`../tests/06-queries.md`](../tests/06-queries.md) (выражения, которые есть не во всех
+  версиях Django).

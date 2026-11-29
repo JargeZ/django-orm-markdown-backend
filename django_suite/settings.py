@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import django
+
 ROOT = Path(__file__).resolve().parent.parent
 IWE_BINARY = os.environ.get("DJANGO_MARKDOWN_IWE") or str(ROOT / ".tools" / "bin" / "iwe")
 
@@ -24,7 +26,10 @@ def _database(name: str) -> dict[str, object]:
 
 DATABASES = {"default": _database("default"), "other": _database("other")}
 
-# Like Django's tests/test_sqlite.py: Django's own default (BigAutoField) applies.
+# Like Django's tests/test_sqlite.py of the installed version: before 6.0 it sets AutoField,
+# since 6.0 Django's own default (BigAutoField) applies.
+if django.VERSION < (6, 0):
+    DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 SECRET_KEY = "django_tests_secret_key"
 USE_TZ = False

@@ -166,12 +166,15 @@ def test_json_lookups() -> None:
 
 
 def test_json_null_is_not_sql_null() -> None:
-    from django.db.models import JSONField, JSONNull, Value
+    from django.db import models
+    from django.db.models import JSONField, Value
 
     Record.objects.create(name="sql-null", data=None)
     Record.objects.create(name="json-null", data=Value(None, JSONField()))
     Record.objects.create(name="value", data={"a": 1})
-    assert [r.name for r in Record.objects.filter(data=JSONNull())] == ["json-null"]
+    # Django 6.1 added JSONNull(); before it, exact=None meant JSON null.
+    json_null = models.JSONNull() if hasattr(models, "JSONNull") else None
+    assert [r.name for r in Record.objects.filter(data=json_null)] == ["json-null"]
     assert [r.name for r in Record.objects.filter(data__isnull=True)] == ["sql-null"]
     assert Record.objects.get(name="json-null").data is None
 

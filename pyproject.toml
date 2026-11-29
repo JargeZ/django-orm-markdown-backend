@@ -2,12 +2,27 @@
 name = "django-orm-markdown-backend"
 version = "0.1.0"
 description = "Django ORM backend that stores data as Markdown files"
-requires-python = ">=3.12"
+# Every supported Django version and the Python versions it supports (docs/spec/01-architecture.md
+# ARCH-010); tox.ini checks each combination.
+requires-python = ">=3.11"
 dependencies = [
-    "django>=6.1,<6.2",
+    "django>=5.2,<6.2",
     "dulwich>=1.2.22",
     "pyyaml>=6.0.4",
     "tomlkit>=0.15.3",
+]
+classifiers = [
+    "Framework :: Django",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 
 [build-system]
@@ -18,16 +33,25 @@ build-backend = "hatchling.build"
 packages = ["django_markdown_backend"]
 
 [dependency-groups]
-dev = [
-    "django-stubs>=6.1.2",
-    "mypy>=2.3.1",
+# What the tests need on every Python and Django of the matrix (tox.ini).
+test = [
     "pytest>=9.1.1",
     "pytest-django>=4.14.0",
     "pytest-xdist>=3.8.0",
-    "ruff>=0.16.9",
     "tblib>=3.2.2",
-    "types-pyyaml>=6.0.12.20261122",
     "tzdata>=2026.4",
+]
+lint = [
+    "django-stubs>=6.1.2",
+    "mypy>=2.3.1",
+    "ruff>=0.16.9",
+    "types-pyyaml>=6.0.12.20261122",
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+    "tox>=4.67.17",
+    "tox-uv>=1.37.10",
 ]
 
 [tool.ruff]
@@ -45,6 +69,8 @@ ignore = [
 
 [tool.mypy]
 strict = true
+# The oldest supported Python: newer standard library APIs need a version check.
+python_version = "3.11"
 plugins = ["mypy_django_plugin.main"]
 files = ["django_markdown_backend", "tests", "demo", "django_suite"]
 # Standalone PEP 723 scripts (research examples/benchmarks) with their own
@@ -65,4 +91,7 @@ DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+markers = [
+    "git_server: needs the test git host of compose.yaml (task git-server:up)",
+]
 filterwarnings = ["error::RuntimeWarning"]

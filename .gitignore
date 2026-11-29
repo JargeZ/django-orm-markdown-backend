@@ -10,3 +10,5 @@ docs/references/md-libs/examples/sample.*.out.md
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+# tox environments (tox.ini)
+.tox/

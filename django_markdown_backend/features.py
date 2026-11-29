@@ -5,6 +5,8 @@ See docs/spec/06-queries.md, 07-writes.md and 08-transactions.md.
 
 from __future__ import annotations
 
+import uuid
+
 from django.db.backends.base.features import BaseDatabaseFeatures
 from django.utils.functional import cached_property
 
@@ -106,7 +108,8 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     supports_default_in_bit_aggregations = True
     supports_any_value = True
     supports_uuid4_function = True
-    supports_uuid7_function = True
+    # uuid.uuid7() is new in Python 3.14, like Django's SQLite backend.
+    supports_uuid7_function = hasattr(uuid, "uuid7")
     supports_aggregate_order_by_clause = True
     has_select_for_update = False
     can_distinct_on_fields = False
@@ -128,10 +131,10 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     @cached_property
     def django_test_skips(self) -> dict[str, set[str]]:  # type: ignore[override]
         skips: dict[str, set[str]] = dict(super().django_test_skips)
-        for reason, tests in django_tests.SKIPS.items():
+        for reason, tests in django_tests.skips().items():
             skips[reason] = skips.get(reason, set()) | tests
         return skips
 
     @cached_property
     def django_test_expected_failures(self) -> set[str]:  # type: ignore[override]
-        return set(super().django_test_expected_failures) | django_tests.EXPECTED_FAILURES
+        return set(super().django_test_expected_failures) | django_tests.expected_failures()

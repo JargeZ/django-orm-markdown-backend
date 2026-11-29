@@ -21,6 +21,7 @@ from django.db.models.functions.datetime import TruncBase
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 
+from django_markdown_backend.compat import optional
 from django_markdown_backend.engine.expressions import (
     FALLBACKS,
     Evaluator,
@@ -586,18 +587,21 @@ def _json_array(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return lambda scope: [null_to_none(arg(scope)) for arg in args]
 
 
-@handles(f.UUID4)
+@handles(optional(f, "UUID4"))  # Django 6.1+
 def _uuid4(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return lambda scope: uuid.uuid4()
 
 
-@handles(f.UUID7)
+@handles(optional(f, "UUID7"))  # Django 6.1+
 def _uuid7(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    if not ec.connection.features.supports_uuid7_function:
+        raise NotSupportedError("UUID7 on the markdown backend requires Python 3.14 or later.")
     if expression.get_source_expressions():
         raise NotSupportedError(
             "The shift argument to UUID7 is not supported on this database backend."
         )
-    return lambda scope: uuid.uuid7()
+    uuid7 = uuid.uuid7  # type: ignore[attr-defined,unused-ignore]  # Python 3.14+
+    return lambda scope: uuid7()
 
 
 __all__ = ["_sub", "cast_value"]

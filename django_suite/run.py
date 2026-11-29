@@ -27,7 +27,7 @@ import django
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / ".tools"
-LOGS = TOOLS / "django-suite-logs"
+LOGS = TOOLS / f"django-suite-logs-{django.get_version()}"
 
 # Django test apps that exercise the ORM and the parts of Django built on it. The order follows
 # django-mongodb-backend's .github/workflows/runtests.py; apps that only test other backends,

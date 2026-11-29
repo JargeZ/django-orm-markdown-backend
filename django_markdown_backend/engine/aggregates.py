@@ -15,8 +15,11 @@ from django.db.models import aggregates as agg
 from django.db.models.expressions import OrderBy
 from django.db.models.functions import Coalesce  # noqa: F401  (imported for registration order)
 
+from django_markdown_backend.compat import optional
 from django_markdown_backend.engine.expressions import Evaluator, ExpressionCompiler, handles
 from django_markdown_backend.engine.values import hashable, is_null, sort_key
+
+AggregateFilter = optional(agg, "AggregateFilter")
 
 if TYPE_CHECKING:
     from django_markdown_backend.engine.scope import Scope
@@ -92,7 +95,9 @@ def _prepare(ec: ExpressionCompiler, expression: Any) -> tuple[list[Evaluator], 
     sources = [ec.compile(source) for source in raw_sources]
     condition = None
     if expression.filter is not None:
-        condition = ec.predicate(expression.filter.condition)
+        # Django 6.0+ wraps the filter in AggregateFilter; 5.2 keeps the Q/WhereNode as is.
+        wrapped = AggregateFilter is not None and isinstance(expression.filter, AggregateFilter)
+        condition = ec.predicate(expression.filter.condition if wrapped else expression.filter)
     return sources, condition
 
 
@@ -152,7 +157,7 @@ def _variance_handler(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return _simple(_variance(expression.function == "VAR_SAMP"))(ec, expression)
 
 
-@handles(agg.StringAgg)
+@handles(optional(agg, "StringAgg"))  # Django 6.0+
 def _string_agg(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     sources, condition = _prepare(ec, expression)
     value_source, delimiter_source = sources[0], sources[-1]
@@ -187,13 +192,13 @@ def _string_agg(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     return evaluate
 
 
-@handles(agg.StringAggDelimiter)  # type: ignore[attr-defined]
+@handles(optional(agg, "StringAggDelimiter"))
 def _string_agg_delimiter(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     (source,) = expression.get_source_expressions()
     return ec.compile(source)
 
 
-@handles(agg.AnyValue)
+@handles(optional(agg, "AnyValue"))  # Django 6.0+
 def _any_value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     sources, condition = _prepare(ec, expression)
     (source,) = sources
@@ -212,9 +217,10 @@ def _bits(operation: Callable[[int, int], int]) -> Callable[[Sequence[Any]], Any
     return compute
 
 
-handles(agg.BitAnd)(_simple(_bits(operator.and_)))
-handles(agg.BitOr)(_simple(_bits(operator.or_)))
-handles(agg.BitXor)(_simple(_bits(operator.xor)))
+# Django 6.1+
+handles(optional(agg, "BitAnd"))(_simple(_bits(operator.and_)))
+handles(optional(agg, "BitOr"))(_simple(_bits(operator.or_)))
+handles(optional(agg, "BitXor"))(_simple(_bits(operator.xor)))
 
 
 @handles(agg.Aggregate)
