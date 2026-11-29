@@ -14,10 +14,10 @@ Working prototype. Two test gates pass:
 - `task test`: ruff, strict mypy and the backend's own pytest suite (CRUD, lookups,
   relations, aggregates, subqueries, transactions, constraints, migrations, git, the iwe
   layer, the demo admin);
-- `task test:django`: Django's own test suite for 80 ORM test apps, run against the backend
-  the way django-mongodb-backend does it. The few tests the backend cannot pass (raw SQL,
-  tests that inspect generated SQL, ...) are listed with reasons in
-  [`django_markdown_backend/django_tests.py`](django_markdown_backend/django_tests.py).
+- `task test:django`: Django's own test suite for 80 ORM test apps (about 4,200 tests), run
+  against the backend the way django-mongodb-backend does it. The 84 tests the backend
+  cannot pass (mostly raw SQL, plus tests that inspect generated SQL) are listed with
+  reasons in [`django_markdown_backend/django_tests.py`](django_markdown_backend/django_tests.py).
 
 The specification lives in [`docs/spec/`](docs/spec/_index.md), written in Russian.
 
