@@ -69,45 +69,149 @@ Scalar columns go to the frontmatter. `TextField`, `MarkdownField`, `JSONField`,
 and `BinaryField` values go to `# Field <name>` sections. A foreign key to a model of the same
 database is a wiki link.
 
-## Usage
+## Installation
+
+```sh
+pip install git+https://github.com/JargeZ/django-orm-markdown-backend.git
+```
+
+The backend also needs the [iwe](https://github.com/iwe-org/iwe) binary, version 0.36.0 or
+later: take it from the [iwe releases](https://github.com/iwe-org/iwe/releases) and put it on
+`PATH`, or point `OPTIONS["IWE_BINARY"]` (or the `DJANGO_MARKDOWN_IWE` environment variable)
+to it.
+
+## Configuration
+
+Add an alias for the content repository next to your primary database. Every option has a
+default; the comments list the other values it takes.
 
 ```python
+import os
+
+INSTALLED_APPS = [
+    # ...
+    "django_markdown_backend",  # optional: the markdown_fetch and markdown_validate commands
+    "content",  # your app with the models stored as Markdown
+]
+
 DATABASES = {
-    "default": {...},
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        # ...
+    },
     "content": {
         "ENGINE": "django_markdown_backend",
-        "NAME": "https://x-access-token:TOKEN@github.com/org/content.git",
+        # The git repository. Any form git understands:
+        #   "/srv/git/content.git"                       local bare repository (or a local
+        #                                                non-bare one with PUSH=False or
+        #                                                another BRANCH than its checkout)
+        #   "file:///srv/git/content.git"
+        #   "git@github.com:org/content.git"             scp form, ssh with ~/.ssh/config
+        #   "ssh://git@git.example.com:2222/org/content.git"
+        #   "git+ssh://git@git.example.com/org/content.git"
+        #   "https://git.example.com/org/content.git"    public, read-only (PUSH=False)
+        #   f"https://x-access-token:{token}@github.com/org/content.git"
+        #   f"https://{user}:{password}@git.example.com/org/content.git"
+        # The password never appears in errors, logs or the cache directory name.
+        "NAME": f"https://x-access-token:{os.environ['CONTENT_REPO_TOKEN']}@github.com/org/content.git",
         "OPTIONS": {
+            # Working branch. Default: the branch HEAD of the remote points to (if HEAD points
+            # nowhere: the only branch, else main or master); for an empty remote, its HEAD
+            # branch if it is a local path, else "main". A branch missing from a non-empty
+            # remote is an error; in an empty remote, the first push creates it.
             "BRANCH": "main",
-            "CACHE_DIR": "/var/cache/content",  # default: <tmp>/django-markdown-backend
-            "FETCH_INTERVAL": 600,  # reads fetch at most every 10 minutes; writes always fetch
-            "AUTHOR": "Site Bot <bot@example.com>",
+            # Where the working clone lives: <CACHE_DIR>/<repo>-<hash of URL and branch>.
+            # Default: <tempfile.gettempdir()>/django-markdown-backend. Use a persistent
+            # directory to avoid a full clone after every restart.
+            "CACHE_DIR": "/var/cache/content",
+            # Seconds between fetches before reads. Writes always fetch first.
+            #   600   default: reads go to the network at most every 10 minutes
+            #   0     fetch before every read
+            #   None  reads never fetch (only writes and django_markdown_backend.fetch())
+            "FETCH_INTERVAL": 600,
+            # Push every commit (default). False keeps commits in the local clone.
+            "PUSH": True,
+            # Author and committer of the backend's commits.
+            "AUTHOR": "Site Bot <bot@example.com>",  # default: "Django <django@localhost>"
+            # Clone depth: None (default) clones the history, 1 makes a shallow clone.
+            "DEPTH": None,
+            # The iwe binary. Default: $DJANGO_MARKDOWN_IWE, else "iwe" from PATH.
+            "IWE_BINARY": "/usr/local/bin/iwe",
+            # Seconds one iwe call may take (default 60).
+            "TIMEOUT": 60,
         },
     },
 }
+
+DATABASE_ROUTERS = ["myproject.routers.ContentRouter"]
 ```
 
-Credentials and transport settings are plain git settings:
+Credentials and transport settings are plain git settings, the backend has no options for
+them:
 
-- HTTPS: a user and password or token in the URL. For a private CA, set `http.sslCAInfo` in the
-  git config of the process (`~/.gitconfig`, or the file `GIT_CONFIG_GLOBAL` names);
-- SSH: the system `ssh` with `~/.ssh/config`, or the command in `GIT_SSH_COMMAND`.
+- HTTPS: a user and password or token in the URL. The server certificate is verified; for a
+  private CA, set `http.sslCAInfo` in the git config of the process (`~/.gitconfig`, or the
+  file that `GIT_CONFIG_GLOBAL` names). `http.sslVerify` and `http.proxy` work the same way;
+- SSH: the system `ssh` with keys, `known_hosts`, ports and host aliases from
+  `~/.ssh/config`, or the command in `GIT_SSH_COMMAND`, e.g.
+  `GIT_SSH_COMMAND="ssh -i /run/secrets/deploy_key -o UserKnownHostsFile=/etc/ssh/known_hosts"`.
 
-Route your content apps to the alias with a database router. Then use:
+The router sends the content app to the alias:
 
-- `django_markdown_backend.fields.MarkdownField` and `YAMLField`;
+```python
+class ContentRouter:
+    def db_for_read(self, model, **hints):
+        return "content" if model._meta.app_label == "content" else None
+
+    db_for_write = db_for_read
+
+    def allow_relation(self, obj1, obj2, **hints):
+        if obj1._meta.app_label == obj2._meta.app_label == "content":
+            return True
+        return None
+
+    def allow_migrate(self, db, app_label, **hints):
+        return (db == "content") == (app_label == "content")
+```
+
+Models are ordinary Django models; `manage.py migrate --database content` creates their
+tables (directories) and the iwe schemas the documents are validated against:
+
+```python
+from django.db import models
+
+from django_markdown_backend.fields import MarkdownField, YAMLField
+
+
+class Prompt(models.Model):
+    slug = models.SlugField(primary_key=True)  # the file name: content_prompt/<slug>.md
+    title = models.CharField(max_length=200)  # frontmatter
+    template = MarkdownField()  # body section "# Field template", stored as Markdown
+    parameters = YAMLField(default=dict)  # body section with a ```yaml block
+    notes = models.TextField(blank=True)  # body section, plain text
+```
+
+Then use:
+
+- one `transaction.atomic(using="content")` block = one commit; a push rejected because the
+  remote moved on rolls the transaction back with `OperationalError`, retry it;
 - `django_markdown_backend.fetch(using="content")` (or `manage.py markdown_fetch`) to fetch
   the remote branch right away;
 - `manage.py markdown_validate --database content` to check every document against its
   schema, for example in the CI of the content repository.
 
+Not supported: raw SQL (`raw()`, `extra()`, `RawSQL`, `cursor()`), window functions and
+write-heavy workloads. Access to one working clone is serialized.
+
 ## Development
 
-Requires [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/) and Docker with
-Compose (or Podman) for the test git host.
+Requires [uv](https://docs.astral.sh/uv/), [Task](https://taskfile.dev/), Docker with
+Compose (or Podman) for the test git host and, for the commit hooks,
+[TruffleHog](https://github.com/trufflesecurity/trufflehog) on `PATH`.
 
 ```sh
 uv sync
+task hooks:install      # pre-commit hooks: secrets, private keys, ruff, Conventional Commits
 task test               # ruff, strict mypy, pytest (installs iwe, starts the git host)
 task test:matrix        # pytest on every Python × Django of tox.ini (-- -e py313-django52)
 task test:django        # Django's own test suite against the backend (-- app ... for a subset)

@@ -2,6 +2,8 @@
 name = "django-orm-markdown-backend"
 version = "0.1.0"
 description = "Django ORM backend that stores data as Markdown files"
+readme = "README.md"
+keywords = ["django", "database", "backend", "markdown", "git", "obsidian"]
 # Every supported Django version and the Python versions it supports (docs/spec/01-architecture.md
 # ARCH-010); tox.ini checks each combination.
 requires-python = ">=3.11"
@@ -12,6 +14,10 @@ dependencies = [
     "tomlkit>=0.15.3",
 ]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Topic :: Database :: Database Engines/Servers",
+    "Typing :: Typed",
     "Framework :: Django",
     "Framework :: Django :: 5.2",
     "Framework :: Django :: 6.0",
@@ -25,12 +31,19 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 
+[project.urls]
+Repository = "https://github.com/JargeZ/django-orm-markdown-backend"
+Issues = "https://github.com/JargeZ/django-orm-markdown-backend/issues"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["django_markdown_backend"]
+
+[tool.hatch.build.targets.sdist]
+include = ["django_markdown_backend", "README.md"]
 
 [dependency-groups]
 # What the tests need on every Python and Django of the matrix (tox.ini).
@@ -44,12 +57,14 @@ test = [
 lint = [
     "django-stubs>=6.1.2",
     "mypy>=2.3.1",
-    "ruff>=0.16.9",
+    # The same version as the ruff hook of .pre-commit-config.yaml.
+    "ruff==0.16.10",
     "types-pyyaml>=6.0.12.20261122",
 ]
 dev = [
     { include-group = "test" },
     { include-group = "lint" },
+    "pre-commit>=4.7.0",
     "tox>=4.67.17",
     "tox-uv>=1.37.10",
 ]

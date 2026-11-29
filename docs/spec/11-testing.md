@@ -97,6 +97,19 @@
     — `tox run -m suite`.
   - CI (`.github/workflows/tests.yml`) — задача на каждую версию Python, `tox run -f py3XX`
     после `python -m tests.git_server up`, плюс задачи `lint` и `suite`.
+- <a id="tst-010"></a>**TST-010.** Хуки коммита — pre-commit (`.pre-commit-config.yaml`,
+  `task hooks:install` ставит хуки `pre-commit` и `commit-msg`, `task hooks:run` прогоняет их
+  по всем файлам):
+  - поиск секретов: gitleaks и TruffleHog (`--results=verified,unknown --fail`; TruffleHog —
+    системный бинарник в `PATH`), `detect-private-key`, `check-added-large-files`;
+  - `ruff check` и `ruff format` той же версии, что закреплена в группе `lint` (`ruff==0.16.10`);
+  - сообщение коммита — Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, ...).
+
+  Примеры учётных данных в документации и тестах пишутся так, чтобы детекторы не принимали
+  их за секрет с неизвестным статусом: `https://<user>:<password>@<host>/...` или
+  `{token}` в f-строке. Адрес с паролем без угловых скобок детектор URI TruffleHog пытается
+  проверить; если хост не отвечает (как вымышленный `host`), находка получает статус
+  `unknown`, и хук не пропускает коммит.
 - <a id="demo-001"></a>**DEMO-001.** `demo/` — Django-проект с несколькими приложениями и
   моделями разных видов: связи FK/M2M/O2O и на себя, наследование, pk-slug и UUID, JSON,
   Decimal, даты, `choices`, `MarkdownField` со схемой тела. Пользователи и админка — в SQLite

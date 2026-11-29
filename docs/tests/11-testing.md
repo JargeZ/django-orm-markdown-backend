@@ -1,6 +1,6 @@
 # 11. Тестовый набор и демо-проект
 
-Покрываемые требования: TST-001 … TST-009, ARCH-010, DEMO-001 … DEMO-003.
+Покрываемые требования: TST-001 … TST-010, ARCH-010, DEMO-001 … DEMO-003.
 
 ```gherkin
 Сценарий: Гейт task test
@@ -55,6 +55,13 @@
   Тогда в .tools/git-server/ есть server.json, client_key (0600), known_hosts, ssh_config,
     ca.pem и gitconfig, а повторный up переиспользует запущенный хост
   Тест: tests/backend/test_remote.py (фикстура git_server)
+
+Сценарий: Хуки коммита проходят на всём репозитории
+  Покрывает: TST-010
+  Когда выполняется task hooks:run (pre-commit run --all-files)
+  Тогда gitleaks, TruffleHog, detect-private-key, check-added-large-files, ruff check и
+    ruff format проходят, а история коммитов не содержит секретов (gitleaks git, trufflehog git)
+  Тест: .pre-commit-config.yaml (task hooks:run)
 
 Сценарий: assertNumQueries считает операторы бэкенда
   Покрывает: TST-007

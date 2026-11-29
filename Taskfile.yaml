@@ -97,6 +97,17 @@ tasks:
     cmds:
       - uv run python -m tests.git_server down
 
+  # ------------------------------------------------------------------ hooks
+  hooks:install:
+    desc: Install the git hooks of .pre-commit-config.yaml (TruffleHog must be on PATH)
+    cmds:
+      - uv run pre-commit install
+
+  hooks:run:
+    desc: Run every commit hook on all files
+    cmds:
+      - uv run pre-commit run --all-files
+
   # ------------------------------------------------------------------ tools
   iwe:install:
     desc: Install the pinned iwe binary into .tools/

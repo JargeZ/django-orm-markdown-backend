@@ -12,3 +12,5 @@ docs/references/md-libs/examples/sample.*.out.md
 .ruff_cache/
 # tox environments (tox.ini)
 .tox/
+# IDE settings
+.idea/

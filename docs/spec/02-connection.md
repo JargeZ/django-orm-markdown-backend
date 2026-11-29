@@ -34,8 +34,8 @@
 - <a id="conn-005"></a>**CONN-005.** Учётные данные и параметры транспорта задаются средствами
   git, у бэкенда своих опций для них нет
   ([референс](../references/git-and-filesystem/git-server.md#что-проверено-на-dulwich-1222)):
-  - `http`/`https` — Basic auth в URL (`https://user:password@host/repo.git`,
-    `https://x-access-token:TOKEN@host/repo.git`). Сертификат сервера проверяется; свой CA —
+  - `http`/`https` — Basic auth в URL (`https://<user>:<password>@<host>/repo.git`,
+    `https://x-access-token:<token>@<host>/repo.git`). Сертификат сервера проверяется; свой CA —
     git-конфиг `http.sslCAInfo` (в `~/.gitconfig` или в файле из `GIT_CONFIG_GLOBAL`), там же
     `http.sslVerify`, `http.proxy`;
   - `ssh` — системный `ssh`: ключи, `known_hosts`, порт и псевдонимы хостов из `~/.ssh/config`
@@ -56,7 +56,7 @@
 ```python
 "content": {
     "ENGINE": "django_markdown_backend",
-    "NAME": "https://x-access-token:TOKEN@github.com/org/content.git",
+    "NAME": "https://x-access-token:<token>@github.com/org/content.git",
     "OPTIONS": {
         "BRANCH": "main",
         "CACHE_DIR": "/var/cache/content",
