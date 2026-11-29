@@ -13,6 +13,7 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 from django.db import DatabaseError, DataError, IntegrityError, OperationalError
 
+from django_markdown_backend.storage.cache import RowsCache
 from django_markdown_backend.storage.journal import Journal
 
 MIN_VERSION = (0, 36, 0)
@@ -61,17 +62,25 @@ class IweClient:
     """Runs iwe in one workspace directory. All calls are synchronous subprocesses."""
 
     def __init__(
-        self, binary: str, workspace: Path, timeout: float, journal: Journal | None = None
+        self,
+        binary: str,
+        workspace: Path,
+        timeout: float,
+        journal: Journal | None = None,
+        cache: RowsCache | None = None,
     ) -> None:
         self.binary = binary
         self.workspace = workspace
         self.timeout = timeout
         self.journal = journal
+        self.cache = cache
 
     def _remember(self, keys: Sequence[str]) -> None:
         if self.journal is not None:
             for key in keys:
                 self.journal.save_key(key)
+        if self.cache is not None:
+            self.cache.invalidate_keys(keys)
 
     # ------------------------------------------------------------------ helpers
     def _run(
@@ -200,7 +209,7 @@ class IweClient:
         if not keys:
             return []
         args = ["delete", "--filter", json.dumps(key_filter(keys)), "-f", "keys", "--quiet"]
-        if self.journal is not None:
+        if self.journal is not None or self.cache is not None:
             # iwe also rewrites documents that link to the deleted ones: ask which first.
             self._remember(self._dry_run(args))
         result = self._run(args)
@@ -210,7 +219,7 @@ class IweClient:
     def rename(self, old_key: str, new_key: str) -> list[str]:
         """Move a document and rewrite links to it; return the affected keys."""
         args = ["rename", old_key, new_key, "-f", "keys", "--quiet"]
-        if self.journal is not None:
+        if self.journal is not None or self.cache is not None:
             self._remember([old_key, new_key, *self._dry_run(args)])
         result = self._run(args)
         self._check(args, result)

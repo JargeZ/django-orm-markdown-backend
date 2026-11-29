@@ -28,6 +28,20 @@
 - <a id="tst-006"></a>**TST-006.** Каждый сценарий из `docs/tests/` имеет ссылку на реализующий
   тест (`Тест: путь::имя`).
 
+- <a id="tst-007"></a>**TST-007.** Тест-сьют самого Django прогоняется против бэкенда, как это
+  делает django-mongodb-backend ([референс](../references/orm-backends/django-mongodb-backend.md)):
+  `task test:django` (`python -m django_suite.run [app ...]`) берёт каталог `tests/` релиза
+  Django той же версии, что установлена (скачивается в `.tools/django-tests-<версия>/`), и
+  запускает `runtests.py` по одному тестовому приложению с настройками
+  `django_suite/settings.py`: алиасы `default` и `other` — markdown-бэкенд, тестовые БД —
+  временные bare-репозитории, `--parallel` работает через клонирование репозитория.
+  Список приложений — в `django_suite/run.py` (ORM и то, что на нём построено; приложения
+  только для других СУБД, GIS, сырого SQL и HTTP не входят). Тесты, которые бэкенд пройти не
+  может, перечислены с причиной в `django_markdown_backend/django_tests.py` и подключаются
+  через `DatabaseFeatures.django_test_skips` / `django_test_expected_failures`; любое другое
+  падение — ошибка бэкенда. `task check:ci` включает этот прогон. Чтобы `assertNumQueries` и
+  `CaptureQueriesContext` работали, каждый оператор записывается в `connection.queries_log`
+  с SQL-текстом, построенным Django (сам текст не выполняется).
 - <a id="demo-001"></a>**DEMO-001.** `demo/` — Django-проект с несколькими приложениями и
   моделями разных видов: связи FK/M2M/O2O и на себя, наследование, pk-slug и UUID, JSON,
   Decimal, даты, `choices`, `MarkdownField` со схемой тела. Пользователи и админка — в SQLite

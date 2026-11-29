@@ -196,6 +196,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
             repository.path,
             conn_params["timeout"],
             journal=repository.journal,
+            cache=repository.rows_cache,
         )
         iwe.check_version()
         repository.ensure_ready()

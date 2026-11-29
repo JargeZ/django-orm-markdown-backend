@@ -24,7 +24,7 @@ def _database(name: str) -> dict[str, object]:
 
 DATABASES = {"default": _database("default"), "other": _database("other")}
 
-DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
+# Like Django's tests/test_sqlite.py: Django's own default (BigAutoField) applies.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 SECRET_KEY = "django_tests_secret_key"
 USE_TZ = False

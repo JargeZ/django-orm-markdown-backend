@@ -18,10 +18,11 @@ tasks:
       - task: pytest
 
   check:ci:
-    desc: CI gate - same as `check` but non-mutating (lint only verifies)
+    desc: CI gate - same as `check` but non-mutating, plus Django's own test suite
     cmds:
       - task: test
       - task: check:misc
+      - task: test:django
 
   check:misc:
     desc: Project consistency checks (uv.lock matches pyproject.toml)
@@ -53,6 +54,12 @@ tasks:
       - task: lint:ci
       - task: types
       - task: pytest
+
+  test:django:
+    desc: Run Django's own test suite against the backend (apps after --, e.g. `-- basic`)
+    deps: [iwe:install]
+    cmds:
+      - uv run python -m django_suite.run {{.CLI_ARGS}}
 
   pytest:
     desc: Run pytest only (extra args after --, e.g. `task pytest -- -k foo`)

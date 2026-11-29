@@ -33,6 +33,7 @@ def edit(md: Any, clone: Path) -> Any:
     def write(relative: str, text: str) -> Path:
         path = clone / relative
         md.session.journal.save(path)
+        md.session.repository.rows_cache.clear()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path

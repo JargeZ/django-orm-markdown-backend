@@ -122,6 +122,7 @@ class Session:
         try:
             if self.autocommit:
                 with self.repository.lock.held():
+                    self.repository.check_cache()
                     self.repository.fetch_if_due()
                     yield
             else:
@@ -143,6 +144,7 @@ class Session:
         try:
             if self.autocommit:
                 with self.repository.lock.held():
+                    self.repository.check_cache()
                     self.repository.fetch()
                     self.journal.forget()
                     self._changes.clear()
@@ -191,6 +193,7 @@ class Session:
     def _begin_transaction(self) -> None:
         self.repository.lock.acquire()
         try:
+            self.repository.check_cache()
             self.repository.fetch_if_due()
             self.journal.forget()
         except BaseException:

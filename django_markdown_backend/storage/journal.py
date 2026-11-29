@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import contextlib
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 
 class Journal:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, on_rollback: Callable[[], None] | None = None) -> None:
         self.root = root
         self._entries: list[tuple[Path, bytes | None]] = []
+        self._on_rollback = on_rollback
 
     def mark(self) -> int:
         return len(self._entries)
@@ -32,6 +34,8 @@ class Journal:
         """Restore every file changed since ``mark``."""
         entries = self._entries[mark:]
         del self._entries[mark:]
+        if entries and self._on_rollback is not None:
+            self._on_rollback()
         for path, content in reversed(entries):
             if content is None:
                 with contextlib.suppress(FileNotFoundError):

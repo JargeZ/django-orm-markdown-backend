@@ -30,6 +30,7 @@ from dulwich.porcelain import DivergedBranches
 from dulwich.refs import Ref
 from dulwich.repo import Repo
 
+from django_markdown_backend.storage.cache import RowsCache
 from django_markdown_backend.storage.journal import Journal
 
 try:  # pragma: no cover - platform dependent
@@ -167,7 +168,9 @@ class Repository:
         self.path = config.clone_path
         self.lock = RepositoryLock(self.path.with_name(self.path.name + ".lock"))
         self._ready = False
-        self.journal = Journal(self.path)
+        self.rows_cache = RowsCache()
+        self._cache_token = b""
+        self.journal = Journal(self.path, on_rollback=self.rows_cache.clear)
         self._last_fetch = float("-inf")
         self._branch: bytes | None = None
 
@@ -331,6 +334,38 @@ class Repository:
         except Exception as exc:
             raise _git_error("clone", url, exc) from exc
 
+    # ------------------------------------------------------------- cache validity
+    def _head_token(self) -> bytes:
+        """Cheap identity of the clone's HEAD commit (reads the ref file directly)."""
+        git = self.path / ".git"
+        try:
+            head = (git / "HEAD").read_bytes().strip()
+            if head.startswith(b"ref: "):
+                ref = head[len(b"ref: ") :].decode()
+                loose = git / ref
+                if loose.exists():
+                    return loose.read_bytes().strip()
+                packed = git / "packed-refs"
+                if packed.exists():
+                    for line in packed.read_bytes().splitlines():
+                        if line.endswith(b" " + ref.encode()):
+                            return line.split(b" ", 1)[0]
+                return b""
+            return head
+        except OSError:
+            return b""
+
+    def check_cache(self) -> None:
+        """Drop cached rows when another process committed to this clone (caller locks)."""
+        token = self._head_token()
+        if token != self._cache_token:
+            self.rows_cache.clear()
+            self._cache_token = token
+
+    def _cache_committed(self) -> None:
+        # Our own commit: the cache already reflects it (writes invalidated their tables).
+        self._cache_token = self._head_token()
+
     # ------------------------------------------------------------- state
     def head(self) -> ObjectID | None:
         with self._open() as repo:
@@ -363,11 +398,13 @@ class Repository:
                 return False
             if local is None or can_fast_forward(repo, local, remote):
                 porcelain.reset(repo, "hard", remote)
+                self.rows_cache.clear()
                 return True
             if can_fast_forward(repo, remote, local):
                 return False  # local commits not pushed yet (PUSH=False)
             if self.config.push:
                 porcelain.reset(repo, "hard", remote)
+                self.rows_cache.clear()
                 return True
             raise OperationalError(
                 f"Local branch {self.branch.decode()} diverged from "
@@ -426,6 +463,7 @@ class Repository:
                 repo, message=message.encode(), author=author, committer=author
             )
             if not self.config.push:
+                self._cache_committed()
                 return commit_id
             sink = io.BytesIO()
             try:
@@ -439,6 +477,7 @@ class Repository:
                     ) from exc
                 raise _git_error("push", self.config.url, exc) from exc
             repo.refs[Ref(self.remote_ref)] = ObjectID(commit_id)
+            self._cache_committed()
             return commit_id
 
     def _stage_all(self, repo: Repo) -> bool:

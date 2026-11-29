@@ -146,9 +146,7 @@ def encode_value(field_: Field[Any, Any], value: Any) -> Any:
             raise DataError(f"{field_.column}: non-finite float {number!r} cannot be stored")
         return number
     if kind == "DecimalField":
-        decimal_value = (
-            value if isinstance(value, decimal.Decimal) else decimal.Decimal(str(value))
-        )
+        decimal_value = value if isinstance(value, decimal.Decimal) else decimal.Decimal(str(value))
         return format(decimal_value, "f")  # never an exponent: '1E+24' breaks the schema pattern
     if kind == "DateTimeField":
         if not isinstance(value, datetime.datetime):

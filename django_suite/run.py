@@ -179,7 +179,7 @@ def main() -> int:
     parser.add_argument("apps", nargs="*", help="test apps (default: all of APPS)")
     parser.add_argument("--list", action="store_true", help="print the test apps and exit")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
-    parser.add_argument("--parallel", type=int, default=1, help="runtests.py --parallel")
+    parser.add_argument("--parallel", type=int, default=2, help="runtests.py --parallel")
     parser.add_argument("-v", "--verbosity", type=int, default=1)
     parser.add_argument("--show", action="store_true", help="print the output of every app")
     args = parser.parse_args()

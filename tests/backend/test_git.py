@@ -227,3 +227,25 @@ def test_unreachable_remote_is_an_operational_error(tmp_path: Path) -> None:
         connect(tmp_path / "missing.git", tmp_path / "c1")
     assert not any((tmp_path / "c1").glob("*/.git")) if (tmp_path / "c1").exists() else True
     assert os.listdir(tmp_path) is not None
+
+
+def test_rows_cache_follows_other_processes_on_the_same_clone(
+    remote: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = connect(remote, tmp_path / "shared")
+    write(first, "a")
+    assert slugs(first) == ["a"]
+    calls: list[object] = []
+    original = first.iwe.find
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(first.iwe, "find", spy)
+    assert slugs(first) == ["a"]
+    assert calls == []  # served from the in-memory cache
+    other = connect(remote, tmp_path / "shared")  # another process, same clone directory
+    assert other.repository.path == first.repository.path
+    write(other, "b")
+    assert slugs(first) == ["a", "b"]  # HEAD moved: the cache was dropped

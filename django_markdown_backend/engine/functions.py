@@ -105,13 +105,19 @@ def cast_value(value: Any, output_field: Any) -> Any:
     """Convert a value to the type of ``output_field`` (``Cast``)."""
     if is_null(value):
         return None
+    while output_field.get_internal_type() in ("ForeignKey", "OneToOneField"):
+        output_field = output_field.target_field  # a cast to a relation casts to its target
     kind = output_field.get_internal_type()
     if kind in ("CharField", "TextField", "SlugField", "EmailField", "URLField"):
         if isinstance(value, datetime.datetime):
-            return value.isoformat(sep=" ")
-        if isinstance(value, dict | list):
-            return json.dumps(value)
-        return _text(value)
+            text = value.isoformat(sep=" ")
+        elif isinstance(value, dict | list):
+            text = json.dumps(value)
+        else:
+            text = _text(value)
+        max_length = getattr(output_field, "max_length", None)
+        # CAST(x AS varchar(n)) truncates
+        return text[:max_length] if kind == "CharField" and max_length else text
     if kind.endswith(("IntegerField", "AutoField")):
         if isinstance(value, str):
             return int(decimal.Decimal(value.strip()))
@@ -119,7 +125,11 @@ def cast_value(value: Any, output_field: Any) -> Any:
     if kind == "FloatField":
         return float(value)
     if kind == "DecimalField":
-        return decimal.Decimal(str(value))
+        number = decimal.Decimal(str(value))
+        places = getattr(output_field, "decimal_places", None)
+        if places is not None and number.is_finite():
+            number = number.quantize(decimal.Decimal(1).scaleb(-places))
+        return number
     if kind == "BooleanField":
         return truth(value)
     if kind == "DateField":
@@ -185,12 +195,12 @@ def _is_datetime_source(expression: Any) -> bool:
 
 def _extract(lookup_name: str, value: Any) -> Any:
     if isinstance(value, datetime.timedelta):
-        total = value.total_seconds()
+        # The normalized parts of the interval, as Django's tests expect on every backend.
         parts = {
             "day": value.days,
-            "hour": int(total // 3600) % 24,
-            "minute": int(total // 60) % 60,
-            "second": int(total) % 60,
+            "hour": value.seconds // 3600,
+            "minute": value.seconds // 60 % 60,
+            "second": value.seconds % 60,
         }
         if lookup_name not in parts:
             raise ValueError(f"Cannot extract {lookup_name!r} from DurationField")
@@ -226,9 +236,29 @@ def _extract(lookup_name: str, value: Any) -> Any:
     raise ValueError(f"Unknown extract lookup {lookup_name!r}")
 
 
+_EXTRACT_NAMES = frozenset(
+    {"year", "iso_year", "month", "day", "week", "week_day", "iso_week_day", "quarter"}
+    | {"hour", "minute", "second"}
+)
+_TRUNC_KINDS = frozenset(
+    {"year", "quarter", "month", "week", "day", "hour", "minute", "second", "date", "time"}
+)
+
+
+def _check_tzinfo(expression: Any) -> None:
+    if getattr(expression, "tzinfo", None) is None:
+        return
+    source = getattr(expression.lhs, "output_field", None)
+    if source is not None and source.get_internal_type() != "DateTimeField":
+        raise ValueError("tzinfo can only be used with DateTimeField.")
+
+
 @handles(f.Extract)
 def _extract_handler(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     lookup_name = expression.lookup_name
+    if lookup_name not in _EXTRACT_NAMES:
+        raise ValueError(f"Invalid lookup_name: {lookup_name}")
+    _check_tzinfo(expression)
     localize = _is_datetime_source(expression)
     return _nullsafe(
         ec,
@@ -277,6 +307,9 @@ def _truncate(kind: str, value: Any) -> Any:
 @handles(TruncBase)
 def _trunc(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     kind = expression.kind
+    if kind not in _TRUNC_KINDS:
+        raise ValueError(f"Invalid kind: {kind}")
+    _check_tzinfo(expression)
     localize = _is_datetime_source(expression)
     output_kind = expression.output_field.get_internal_type()
 

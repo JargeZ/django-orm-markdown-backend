@@ -308,8 +308,7 @@ handles(
 @handles(ResolvedOuterRef)
 def _outer_ref(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     raise ValueError(
-        "This queryset contains a reference to an outer query and may only be used in a "
-        "subquery."
+        "This queryset contains a reference to an outer query and may only be used in a subquery."
     )
 
 
@@ -531,6 +530,17 @@ def _exists(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 def _rhs_evaluator(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     """The right-hand side of a lookup, prepared like ``Lookup.process_rhs`` does."""
     rhs = lookup.rhs
+    if getattr(lookup, "bilateral_transforms", None) and not isinstance(rhs, Query):
+        # Bilateral transforms apply to the right-hand side too (Lookup.process_rhs()).
+        def transformed(value: Any) -> Evaluator:
+            if not hasattr(value, "resolve_expression"):
+                value = Value(value, output_field=lookup.lhs.output_field)
+            return ec.compile(lookup.apply_bilateral_transforms(value))
+
+        if getattr(lookup, "get_db_prep_lookup_value_is_iterable", False):
+            parts = [transformed(v) for v in rhs]
+            return lambda scope: [part(scope) for part in parts]
+        return transformed(rhs)
     if isinstance(rhs, Query) and isinstance(lookup, lookups.In):
         return _query_values(ec, rhs)
     if hasattr(rhs, "resolve_expression"):

@@ -67,10 +67,16 @@ class TableStore:
         return {document.key: document for document in found if codec.owns_key(document.key)}
 
     def rows(self, codec: ModelCodec, filter_: dict[str, Any] | None = None) -> list[Row]:
-        """Decoded rows of a table in primary key order (QRY-004)."""
+        """Decoded rows of a table in primary key order (QRY-004), cached until it changes."""
+        cache = self.session.repository.rows_cache
+        query = json.dumps(filter_, sort_keys=True, default=str) if filter_ else ""
+        cached = cache.get(codec.table, codec.model, query)
+        if cached is not None:
+            return cached
         rows = [codec.decode(d.key, d.frontmatter, d.body) for d in self.documents(codec, filter_)]
         pk = column_of(codec.pk)
         rows.sort(key=functools.cmp_to_key(lambda a, b: _pk_order(a, b, pk)))
+        cache.put(codec.table, codec.model, query, rows)
         return rows
 
     def keys(self, codec: ModelCodec) -> list[str]:

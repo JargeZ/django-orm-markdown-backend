@@ -105,6 +105,8 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     supports_bit_aggregations = True
     supports_default_in_bit_aggregations = True
     supports_any_value = True
+    supports_uuid4_function = True
+    supports_uuid7_function = True
     supports_aggregate_order_by_clause = True
     has_select_for_update = False
     can_distinct_on_fields = False
