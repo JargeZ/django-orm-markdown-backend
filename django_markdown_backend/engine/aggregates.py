@@ -84,11 +84,7 @@ def _sources(expression: Any) -> list[Any]:
 
 def _prepare(ec: ExpressionCompiler, expression: Any) -> tuple[list[Evaluator], Evaluator | None]:
     raw_sources = _sources(expression)
-    if (
-        getattr(expression, "distinct", False)
-        and len(raw_sources) > 1
-        and not isinstance(expression, agg.StringAgg)
-    ):
+    if getattr(expression, "distinct", False) and len(raw_sources) > 1:
         raise NotSupportedError(
             f"{expression.name} does not support distinct with multiple expressions on this "
             "database backend."

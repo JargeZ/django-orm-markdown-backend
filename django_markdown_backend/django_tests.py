@@ -25,6 +25,10 @@ DATABASE_TIME_ZONE = (
     "Datetimes are stored with an explicit UTC offset; the database TIME_ZONE option does "
     "not reinterpret stored values (FMT-005)."
 )
+CURSOR_INTERNALS = (
+    "The test mocks cursor-level internals (cursor_iter, chunked fetches); statements run "
+    "without a database cursor (ARCH-005)."
+)
 REFERENCE_CYCLES = (
     "The Python query engine creates reference cycles that the garbage collector frees; the "
     "test requires a query to create no garbage at all."
@@ -70,6 +74,28 @@ SKIPS: dict[str, set[str]] = {
         "timezones.tests.NewDatabaseTests.test_cursor_execute_accepts_naive_datetime",
         "timezones.tests.NewDatabaseTests.test_cursor_execute_returns_naive_datetime",
         "timezones.tests.NewDatabaseTests.test_raw_sql",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_union_multiple_models_with_values_list_and_order_by_extra_select",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_union_with_extra_and_values_list",
+        "queries.test_query.TestQueryNoModel.test_q_annotation",
+        "queries.test_query.TestQueryNoModel.test_rawsql_annotation",
+        "queries.tests.EscapingTests.test_ticket_7302",
+        "queries.tests.Queries1Tests.test_order_by_rawsql",
+        "queries.tests.Queries1Tests.test_ticket2496",
+        "queries.tests.Queries1Tests.test_ticket7235_extra",
+        "queries.tests.Queries1Tests.test_tickets_1878_2939",
+        "queries.tests.Queries1Tests.test_tickets_7087_12242",
+        "queries.tests.Queries5Tests.test_extra_select_literal_percent_s",
+        "queries.tests.Queries5Tests.test_ordering_with_extra",
+        "queries.tests.Queries5Tests.test_ticket7256",
+        "queries.tests.ValuesQuerysetTests.test_extra_multiple_select_params_values_order_by",
+        "queries.tests.ValuesQuerysetTests.test_extra_select_params_values_order_in_extra",
+        "queries.tests.ValuesQuerysetTests.test_extra_values",
+        "queries.tests.ValuesQuerysetTests.test_extra_values_list",
+        "queries.tests.ValuesQuerysetTests.test_extra_values_order_multiple",
+        "queries.tests.ValuesQuerysetTests.test_extra_values_order_twice",
+        "queries.tests.ValuesQuerysetTests.test_flat_extra_values_list",
+        "queries.tests.ValuesQuerysetTests.test_named_values_list_with_fields",
+        "queries.tests.ValuesQuerysetTests.test_named_values_list_without_fields",
     },
     SQL_RENDERING: {
         "aggregation.tests.AggregateTestCase.test_add_implementation",
@@ -101,9 +127,17 @@ SKIPS: dict[str, set[str]] = {
         "timezones.tests.ForcedTimeZoneDatabaseTests.test_read_datetime",
         "timezones.tests.ForcedTimeZoneDatabaseTests.test_write_datetime",
     },
+    CURSOR_INTERNALS: {
+        "queries.test_iterator.QuerySetIteratorTests.test_default_iterator_chunk_size",
+        "queries.test_iterator.QuerySetIteratorTests.test_iterator_chunk_size",
+    },
     REFERENCE_CYCLES: {
         "select_related.tests.SelectRelatedTests.test_select_related_memory_leak",
     },
 }
 
-EXPECTED_FAILURES: set[str] = set()
+# The backend explains its Python plan (QuerySet.explain()); Django expects backends without
+# SQL EXPLAIN to refuse.
+EXPECTED_FAILURES: set[str] = {
+    "queries.test_explain.ExplainUnsupportedTests.test_message",
+}

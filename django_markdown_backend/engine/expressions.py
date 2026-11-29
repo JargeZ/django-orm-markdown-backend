@@ -140,12 +140,8 @@ def _col(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 def _value(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     value = expression.value
     output_field = expression._output_field_or_none
-    if (
-        value is None
-        and isinstance(output_field, JSONField)
-        and getattr(expression, "for_save", False)
-    ):
-        return constant(JSON_NULL)  # saving Value(None, JSONField()) stores JSON null
+    # Value(None, JSONField()) is SQL NULL here; it is JSON null only when given as a field's
+    # value (JSONField.get_db_prep_save() unwraps it before the compiler sees it).
     if output_field is not None and value is not None:
         if getattr(expression, "for_save", False):
             value = output_field.get_db_prep_save(value, connection=ec.connection)
@@ -685,9 +681,12 @@ def _in_lookup(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     rhs = _rhs_evaluator(ec, lookup)
     if isinstance(getattr(lookup.lhs, "output_field", None), JSONField):
         json_values = rhs
+        on_key = isinstance(lookup.lhs, json_fields.KeyTransform)
 
         def json_member(scope: Scope) -> Truth:
             left = lhs(scope)
+            if on_key and left is None:
+                left = JSON_NULL  # a null value under a key is JSON null
             if is_null(left):
                 return None
             wanted = {_json_key(v) for v in json_values(scope) if v is not None}
@@ -830,7 +829,10 @@ def _json_exact(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     def evaluate(scope: Scope) -> Truth:
         left, right = lhs(scope), rhs(scope)
         if right is None or right is JSON_NULL:
-            # JSON null: a stored JSON null, or a null value under a key (not a missing key).
+            # JSON null: a stored JSON null, or a null value under a key. A missing key or an
+            # SQL NULL column compares as UNKNOWN, like JSON_EXTRACT(...) = 'null' in SQL.
+            if left is MISSING or (left is None and not is_key):
+                return None
             return left is JSON_NULL or (is_key and left is None)
         if left is MISSING or left is None:
             return None
@@ -901,11 +903,17 @@ def _has_key(ec: ExpressionCompiler, lookup: Any) -> Evaluator:
     need_all = type(lookup) is json_fields.HasKeys
     combine = all if need_all else any
 
+    def has(value: Any, path: list[str]) -> bool:
+        # The final key is always an object key, never an array index (Django's
+        # HasKeyLookup.compile_json_path_final_key()).
+        container = _json_get(value, path[:-1])
+        return isinstance(container, dict) and path[-1] in container
+
     def evaluate(scope: Scope) -> Truth:
         value = source(scope)
         if is_null(value):
             return None
-        return combine(_json_get(value, path) is not MISSING for path in paths)
+        return combine(has(value, path) for path in paths)
 
     return evaluate
 

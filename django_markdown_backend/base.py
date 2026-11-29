@@ -27,7 +27,6 @@ from django_markdown_backend.storage.repository import (
     RepositoryConfig,
     get_repository,
     normalize_url,
-    redact_url,
 )
 from django_markdown_backend.storage.session import Session
 from django_markdown_backend.storage.tables import TableStore
@@ -150,10 +149,6 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     validation_class = DatabaseValidation
 
     connection: Session | None
-
-    def __repr__(self) -> str:
-        name = redact_url(str(self.settings_dict.get("NAME") or ""))
-        return f"<{type(self).__qualname__} alias={self.alias!r} name={name!r}>"
 
     # ------------------------------------------------------------------ settings
     def options(self) -> dict[str, Any]:

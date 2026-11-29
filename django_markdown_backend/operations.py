@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import DataError, transaction
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.db.models.expressions import Col
 from django.utils import timezone
@@ -163,7 +163,10 @@ class DatabaseOperations(BaseDatabaseOperations):
         # with None for JSON null (SQL NULL never reaches it, see JSONField.get_db_prep_save).
         if value is None or value is JSON_NULL:
             return JSON_NULL
-        return json.loads(json.dumps(value, cls=encoder))
+        try:
+            return json.loads(json.dumps(value, cls=encoder))
+        except ValueError as exc:  # an encoder produced invalid JSON
+            raise DataError(f"Invalid JSON value: {exc}") from exc
 
     # ------------------------------------------------------------------ conversion
     def get_db_converters(self, expression: Any) -> list[Converter]:

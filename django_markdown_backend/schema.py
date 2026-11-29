@@ -27,7 +27,7 @@ from django_markdown_backend.storage.codec import (
     slot_for,
 )
 from django_markdown_backend.storage.document import Body, parse_body
-from django_markdown_backend.storage.iwe import key_filter, prefix_filter
+from django_markdown_backend.storage.iwe import prefix_filter
 from django_markdown_backend.storage.workspace import Workspace
 from django_markdown_backend.storage.yaml_codec import render_document
 
@@ -123,7 +123,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         if slot.kind != TEXT or not values:
             return
         iwe = self.connection.session.iwe
-        for document in iwe.find(key_filter(list(values)), with_body=True):
+        for document in iwe.find_keys(list(values), with_body=True):
             body = parse_body(document.body)
             wanted = values.get(document.key)
             if decode_section(slot, body.get(slot.name)) == wanted:

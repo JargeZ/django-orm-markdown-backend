@@ -28,7 +28,9 @@ def test_heading_inside_code_block_is_content() -> None:
     assert parse_body(text).names() == ["a", "c"]
     assert not contains_field_heading("```\n# Field x\n```")
     assert contains_field_heading("text\n# Field x\n")
-    assert not contains_field_heading("## Field x\n# Fieldx\n# Field x y")
+    assert not contains_field_heading("## Field x\n# Fieldx\n# Field \n")
+    # Section names are column names and may contain spaces (db_column="Entry ID").
+    assert parse_body("# Field Entry ID\n\n[[t/1]]").sections == [("Entry ID", "[[t/1]]")]
 
 
 def test_repeated_section_is_an_error() -> None:

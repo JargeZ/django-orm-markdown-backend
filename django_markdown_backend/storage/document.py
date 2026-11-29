@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from django.db import DataError
 
 FIELD_HEADING_PREFIX = "# Field "
-_FIELD_HEADING = re.compile(r"^# Field ([A-Za-z_][A-Za-z0-9_]*)[ \t]*$")
+# Section names are column names, which may contain spaces ("Entry ID").
+_FIELD_HEADING = re.compile(r"^# Field (\S(?:.*\S)?)[ \t]*$")
 _FENCE_OPEN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*(?P<info>[^`]*?)[ \t]*$")
 
 

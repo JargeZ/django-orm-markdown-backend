@@ -312,6 +312,10 @@ class SelectPlan:
                     )
                 )
             self.combinator_all = query.combinator_all
+            # ORDER BY terms missing from the select list were added to every combined
+            # query as "__orderbycolN" annotations (SQLCompiler.get_order_by()); rows of the
+            # parts carry them, so the output names come from the first part.
+            self.names = self.parts[0].build_plan().names
             return
         self.filter = FilterPlan(ec, query, compiler.where)
         self.select = [ec.compile(expression) for expression, _sql, _alias in select]
@@ -387,8 +391,6 @@ class SelectPlan:
                 results.append(part.evaluate(context, outer))
             except EmptyResultSet:
                 results.append([])  # an empty part contributes no rows
-        width = self.col_count
-        results = [[row[:width] for row in rows] for rows in results]
         if self.combinator == "union":
             combined = [row for rows in results for row in rows]
             return combined if self.combinator_all else _unique(combined)

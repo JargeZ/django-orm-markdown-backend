@@ -308,7 +308,7 @@ def _truncate(kind: str, value: Any) -> Any:
 def _trunc(ec: ExpressionCompiler, expression: Any) -> Evaluator:
     kind = expression.kind
     if kind not in _TRUNC_KINDS:
-        raise ValueError(f"Invalid kind: {kind}")
+        raise DataError(f"Invalid kind: {kind}")
     _check_tzinfo(expression)
     localize = _is_datetime_source(expression)
     output_kind = expression.output_field.get_internal_type()
@@ -593,6 +593,10 @@ def _uuid4(ec: ExpressionCompiler, expression: Any) -> Evaluator:
 
 @handles(f.UUID7)
 def _uuid7(ec: ExpressionCompiler, expression: Any) -> Evaluator:
+    if expression.get_source_expressions():
+        raise NotSupportedError(
+            "The shift argument to UUID7 is not supported on this database backend."
+        )
     return lambda scope: uuid.uuid7()
 
 

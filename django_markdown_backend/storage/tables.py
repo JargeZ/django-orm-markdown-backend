@@ -11,7 +11,7 @@ from typing import Any
 from django.db import DataError
 
 from django_markdown_backend.storage.codec import ModelCodec, Row, column_of
-from django_markdown_backend.storage.iwe import FoundDocument, key_filter, prefix_filter
+from django_markdown_backend.storage.iwe import FoundDocument, prefix_filter
 from django_markdown_backend.storage.session import Session
 from django_markdown_backend.storage.workspace import Workspace
 
@@ -63,7 +63,7 @@ class TableStore:
         if not keys:
             return {}
         body = codec.has_body if with_body is None else with_body
-        found = self.iwe.find(key_filter(keys), with_body=body)
+        found = self.iwe.find_keys(keys, with_body=body)
         return {document.key: document for document in found if codec.owns_key(document.key)}
 
     def rows(self, codec: ModelCodec, filter_: dict[str, Any] | None = None) -> list[Row]:
@@ -158,7 +158,7 @@ class TableStore:
         columns = codec.verified_columns()
         text_columns = codec.text_columns()
         while pending:
-            found = {d.key: d for d in self.iwe.find(key_filter(list(pending)), with_body=True)}
+            found = {d.key: d for d in self.iwe.find_keys(list(pending), with_body=True)}
             retry: dict[str, _Pending] = {}
             for key, item in pending.items():
                 document = found.get(key)

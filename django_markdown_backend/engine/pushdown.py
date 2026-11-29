@@ -26,6 +26,7 @@ from django_markdown_backend.storage.codec import (
     storage_type,
 )
 from django_markdown_backend.storage.document import field_heading
+from django_markdown_backend.storage.iwe import KEYS_PER_CALL
 
 Filter = dict[str, Any]
 
@@ -126,6 +127,12 @@ class Translator:
         return slot, False
 
     def _values(self, lookup: Any) -> list[Any]:
+        values = self._raw_values(lookup)
+        if len(values) > KEYS_PER_CALL:
+            raise ValueError("too many values for one iwe filter argument")
+        return values
+
+    def _raw_values(self, lookup: Any) -> list[Any]:
         rhs = lookup.rhs
         if hasattr(rhs, "resolve_expression"):
             raise ValueError(rhs)

@@ -76,6 +76,14 @@ class SQLCompiler(compiler.SQLCompiler):
     _meta_ordering: Any
 
     _plan: SelectPlan | None = None
+    _setup: Any = None
+
+    def pre_sql_setup(self, with_col_aliases: bool = False) -> Any:
+        # Both the plan and the (logged) SQL text need the setup; doing it twice would
+        # count table aliases twice in the caller's Query.
+        if self._setup is None:
+            self._setup = super().pre_sql_setup(with_col_aliases=with_col_aliases)
+        return self._setup
 
     # ------------------------------------------------------------------ SQL text
     def compile(self, node: Any) -> tuple[str, Any]:
@@ -116,27 +124,21 @@ class SQLCompiler(compiler.SQLCompiler):
         # like in SQL backends where as_sql() runs before a cursor is opened.
         try:
             self.prepare_plan()
+            # The SQL text is built like in SQL backends: EmptyResultSet means Django would
+            # not run the query at all (and would not log one).
+            sql = describe_sql(self)
         except EmptyResultSet:
             return _empty_result(result_type)
+        except Exception as exc:  # the engine reports its own errors; the text is for the log
+            sql = f"/* {type(exc).__name__} */"
         self.connection.begin_statement()
         started = time.monotonic()
-        sql = None
-        if self.connection.queries_logged:
-            try:
-                sql = describe_sql(self)
-            except EmptyResultSet:
-                # An SQL backend runs no query at all (and logs none).
-                return _empty_result(result_type)
-            except Exception as exc:
-                sql = f"/* {type(exc).__name__} */"
         with self.connection.wrap_database_errors, self.connection.session.reading():
             try:
                 rows = self.evaluate(ExecutionContext(self.connection))
             except EmptyResultSet:
                 return _empty_result(result_type)
-        if sql is not None:
-            text = sql
-            self.connection.record_query(lambda: text, started)
+        self.connection.record_query(lambda: sql, started)
         width = self.col_count
         rows = [row[:width] for row in rows]
         if result_type == ROW_COUNT:
@@ -256,10 +258,16 @@ class SQLDeleteCompiler(compiler.SQLDeleteCompiler, SQLCompiler):
     def execute_sql(self, result_type: str | None = MULTI) -> Any:  # type: ignore[override]
         connection = self.connection
         model = self.query.model
+        try:
+            sql = describe_sql(self)
+        except EmptyResultSet:
+            return 0  # nothing to delete: SQL backends run no query either
+        except Exception as exc:
+            sql = f"/* {type(exc).__name__} */"
         connection.begin_statement()
         with (
             connection.wrap_database_errors,
-            connection.logged(lambda: describe_sql(self)),
+            connection.logged(lambda: sql),
             connection.session.writing(),
         ):
             query = self._target_query()
@@ -279,7 +287,7 @@ class SQLDeleteCompiler(compiler.SQLDeleteCompiler, SQLCompiler):
         return len(keys)
 
 
-class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
+class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):  # type: ignore[misc]
     query: Any
 
     def execute_sql(self, result_type: str | None) -> Any:  # type: ignore[override]
@@ -318,7 +326,13 @@ class SQLUpdateCompiler(compiler.SQLUpdateCompiler, SQLCompiler):
                         "Window expressions are not allowed in this query "
                         f"({field.name}={value!r})."
                     )
-                assignments.append((field, ec.compile(resolved), True))
+                # Like SQLUpdateCompiler.as_sql(): the field still prepares the expression
+                # (JSONField turns Value(None, JSONField()) into JSON null).
+                prepared_expression = field.get_db_prep_save(resolved, connection=self.connection)
+                if hasattr(prepared_expression, "resolve_expression"):
+                    assignments.append((field, ec.compile(prepared_expression), True))
+                else:
+                    assignments.append((field, constant(prepared_expression), False))
                 continue
             if hasattr(value, "prepare_database_save"):
                 if field.remote_field:

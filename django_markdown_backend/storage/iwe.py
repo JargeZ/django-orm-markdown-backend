@@ -48,6 +48,14 @@ def violation_lines(reports: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+# Keys per --filter argument: one argv string may not exceed 128 KiB on Linux.
+KEYS_PER_CALL = 300
+
+
+def chunks(keys: Sequence[str], size: int = KEYS_PER_CALL) -> list[list[str]]:
+    return [list(keys[i : i + size]) for i in range(0, len(keys), size)]
+
+
 def key_filter(keys: Sequence[str]) -> dict[str, Any]:
     """Filter selecting exactly the given document keys."""
     return {"$key": {"$in": list(keys)}}
@@ -204,17 +212,25 @@ class IweClient:
             lines = violation_lines(reports)
             raise DataError("Document schema validation failed:\n" + "\n".join(lines))
 
+    def find_keys(self, keys: Sequence[str], *, with_body: bool) -> list[FoundDocument]:
+        """Documents with the given keys, in as many calls as the argument size needs."""
+        found: list[FoundDocument] = []
+        for part in chunks(keys):
+            found += self.find(key_filter(part), with_body=with_body)
+        return found
+
     def delete(self, keys: Sequence[str]) -> list[str]:
         """Delete documents and return every affected key (deleted and link-cleaned)."""
-        if not keys:
-            return []
-        args = ["delete", "--filter", json.dumps(key_filter(keys)), "-f", "keys", "--quiet"]
-        if self.journal is not None or self.cache is not None:
-            # iwe also rewrites documents that link to the deleted ones: ask which first.
-            self._remember(self._dry_run(args))
-        result = self._run(args)
-        self._check(args, result)
-        return [line for line in result.stdout.splitlines() if line]
+        affected: list[str] = []
+        for part in chunks(keys):
+            args = ["delete", "--filter", json.dumps(key_filter(part)), "-f", "keys", "--quiet"]
+            if self.journal is not None or self.cache is not None:
+                # iwe also rewrites documents that link to the deleted ones: ask which first.
+                self._remember(self._dry_run(args))
+            result = self._run(args)
+            self._check(args, result)
+            affected += [line for line in result.stdout.splitlines() if line]
+        return affected
 
     def rename(self, old_key: str, new_key: str) -> list[str]:
         """Move a document and rewrite links to it; return the affected keys."""
@@ -233,10 +249,22 @@ class IweClient:
     def validate(self, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         """Run ``iwe schema validate`` and return the reports that contain violations."""
         args = ["schema", "validate", "-f", "json"]
+        wanted: set[str] | None = None
         if keys is not None:
             if not keys:
                 return []
-            args += ["--filter", json.dumps(key_filter(keys))]
+            wanted = set(keys)
+            by_table: dict[str, list[str]] = {}
+            for key in keys:
+                by_table.setdefault(key.rsplit("/", 1)[0] if "/" in key else "", []).append(key)
+            parts: list[dict[str, Any]] = []
+            for table, table_keys in by_table.items():
+                if len(table_keys) > KEYS_PER_CALL and table:
+                    # One schema compilation per call: validate the table, keep our keys.
+                    parts.append(prefix_filter(f"{table}/"))
+                else:
+                    parts.append(key_filter(table_keys))
+            args += ["--filter", json.dumps(parts[0] if len(parts) == 1 else {"$or": parts})]
         result = self._run(args)
         if result.returncode not in (0, 1):
             raise IweError(self._describe(args, result))
@@ -247,4 +275,8 @@ class IweClient:
             reports: list[dict[str, Any]] = json.loads(stdout)
         except json.JSONDecodeError as exc:
             raise IweError(f"iwe schema validate returned invalid JSON: {exc}") from exc
-        return [report for report in reports if report.get("violations")]
+        return [
+            report
+            for report in reports
+            if report.get("violations") and (wanted is None or report.get("key") in wanted)
+        ]

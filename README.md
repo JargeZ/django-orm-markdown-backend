@@ -9,8 +9,16 @@ ordinary models.
 
 ## Status
 
-Working prototype. The full Django test gate (`task test`) passes. It covers CRUD, lookups,
-relations, aggregates, subqueries, transactions, constraints, migrations and the demo admin.
+Working prototype. Two test gates pass:
+
+- `task test`: ruff, strict mypy and the backend's own pytest suite (CRUD, lookups,
+  relations, aggregates, subqueries, transactions, constraints, migrations, git, the iwe
+  layer, the demo admin);
+- `task test:django`: Django's own test suite for 80 ORM test apps, run against the backend
+  the way django-mongodb-backend does it. The few tests the backend cannot pass (raw SQL,
+  tests that inspect generated SQL, ...) are listed with reasons in
+  [`django_markdown_backend/django_tests.py`](django_markdown_backend/django_tests.py).
+
 The specification lives in [`docs/spec/`](docs/spec/_index.md), written in Russian.
 
 ## How it works
@@ -89,6 +97,7 @@ Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and [Task](https://taskf
 ```sh
 uv sync
 task test       # ruff, strict mypy, pytest (installs the pinned iwe into .tools/)
+task test:django  # Django's own test suite against the backend (-- app ... for a subset)
 task run:demo   # demo project at http://127.0.0.1:8000/admin/ (admin / admin)
 ```
 
