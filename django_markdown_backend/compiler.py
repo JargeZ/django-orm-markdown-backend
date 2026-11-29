@@ -122,15 +122,24 @@ class SQLCompiler(compiler.SQLCompiler):
             raise NotSupportedError("Cursors are not supported by the markdown backend.")
         # Errors in the query itself (FieldError, ...) come before any database access,
         # like in SQL backends where as_sql() runs before a cursor is opened.
+        # Like SQLCompiler.as_sql(): setting the query up must not leave extra alias
+        # references in the caller's Query (combining it later would see phantom joins).
+        refcounts_before = self.query.alias_refcount.copy()
         try:
-            self.prepare_plan()
-            # The SQL text is built like in SQL backends: EmptyResultSet means Django would
-            # not run the query at all (and would not log one).
-            sql = describe_sql(self)
-        except EmptyResultSet:
-            return _empty_result(result_type)
-        except Exception as exc:  # the engine reports its own errors; the text is for the log
-            sql = f"/* {type(exc).__name__} */"
+            try:
+                self.prepare_plan()
+            except EmptyResultSet:
+                return _empty_result(result_type)
+            try:
+                # The SQL text is built like in SQL backends: EmptyResultSet means Django
+                # would not run the query at all (and would not log one).
+                sql = describe_sql(self)
+            except EmptyResultSet:
+                return _empty_result(result_type)
+            except Exception as exc:  # the engine reports its own errors; text is for the log
+                sql = f"/* {type(exc).__name__} */"
+        finally:
+            self.query.reset_refcounts(refcounts_before)
         self.connection.begin_statement()
         started = time.monotonic()
         with self.connection.wrap_database_errors, self.connection.session.reading():
