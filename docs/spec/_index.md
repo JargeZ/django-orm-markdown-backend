@@ -48,3 +48,4 @@ git-интеграция, запросы). Файл содержит:
 | SCH | [`09-schemas.md`](09-schemas.md) | схемы iwe для моделей и валидация |
 | MIG | [`10-migrations.md`](10-migrations.md) | редактор схемы, `django_migrations`, `flush` |
 | TST, DEMO | [`11-testing.md`](11-testing.md) | тестовый набор и демо-проект |
+| ROUTE | [`12-routing.md`](12-routing.md) | пометка markdown-моделей, роутер, проверки конфигурации |

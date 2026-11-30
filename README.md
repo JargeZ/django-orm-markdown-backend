@@ -144,7 +144,8 @@ DATABASES = {
     },
 }
 
-DATABASE_ROUTERS = ["myproject.routers.ContentRouter"]
+# Sends the models marked with MarkdownModelMixin to their markdown database.
+DATABASE_ROUTERS = ["django_markdown_backend.routers.MarkdownRouter"]
 ```
 
 Credentials and transport settings are plain git settings, the backend has no options for
@@ -157,40 +158,54 @@ them:
   `~/.ssh/config`, or the command in `GIT_SSH_COMMAND`, e.g.
   `GIT_SSH_COMMAND="ssh -i /run/secrets/deploy_key -o UserKnownHostsFile=/etc/ssh/known_hosts"`.
 
-The router sends the content app to the alias:
-
-```python
-class ContentRouter:
-    def db_for_read(self, model, **hints):
-        return "content" if model._meta.app_label == "content" else None
-
-    db_for_write = db_for_read
-
-    def allow_relation(self, obj1, obj2, **hints):
-        if obj1._meta.app_label == obj2._meta.app_label == "content":
-            return True
-        return None
-
-    def allow_migrate(self, db, app_label, **hints):
-        return (db == "content") == (app_label == "content")
-```
-
-Models are ordinary Django models; `manage.py migrate --database content` creates their
-tables (directories) and the iwe schemas the documents are validated against:
+Mark the models stored as Markdown with `MarkdownModelMixin`. Otherwise they are ordinary
+Django models; `manage.py migrate --database content` creates their tables (directories) and
+the iwe schemas the documents are validated against:
 
 ```python
 from django.db import models
 
 from django_markdown_backend.fields import MarkdownField, YAMLField
+from django_markdown_backend.models import MarkdownModelMixin
 
 
-class Prompt(models.Model):
+class Prompt(MarkdownModelMixin, models.Model):
     slug = models.SlugField(primary_key=True)  # the file name: content_prompt/<slug>.md
     title = models.CharField(max_length=200)  # frontmatter
     template = MarkdownField()  # body section "# Field template", stored as Markdown
     parameters = YAMLField(default=dict)  # body section with a ```yaml block
     notes = models.TextField(blank=True)  # body section, plain text
+    # A model of another database: stored as a plain id. Assign owner_id, not owner.
+    owner = models.ForeignKey(
+        "auth.User", models.DO_NOTHING, null=True, db_constraint=False, related_name="+"
+    )
 ```
+
+The mixin is an abstract model without fields, so adding it to existing models needs no
+migration. A marked model lives in the only markdown database of `DATABASES`. With several
+markdown databases, set the alias on the model or on an abstract base of the app:
+
+```python
+class ConfigModel(MarkdownModelMixin):
+    markdown_database = "config"
+
+    class Meta:
+        abstract = True
+```
+
+`MarkdownRouter`:
+
+- sends reads and writes of marked models to their database. It returns `None` for other
+  models, so it works next to your other routers;
+- refuses relations between a markdown database and another database (`ValueError` when
+  you assign the object). Store such a reference as an id, as with `owner_id` above;
+- migrates only the marked models into a markdown database, and keeps them out of the other
+  databases. `RunPython` without hints runs where the models of its app live. In an app with
+  models of both databases, pass `hints={"model_name": ...}` or `hints={"target_db": ...}`.
+
+`manage.py check` reports a marked model whose database is unknown, ambiguous or not a
+markdown database, and a model the routers send elsewhere (for example when the router is
+missing).
 
 Then use:
 

@@ -61,7 +61,7 @@ DATABASES = {
         "TEST": {"DEPENDENCIES": []},
     },
 }
-DATABASE_ROUTERS = ["tests.routers.MarkdownRouter"]
+DATABASE_ROUTERS = ["django_markdown_backend.routers.MarkdownRouter"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

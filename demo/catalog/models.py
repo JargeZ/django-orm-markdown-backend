@@ -8,8 +8,10 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from django_markdown_backend.models import MarkdownModelMixin
 
-class Category(models.Model):
+
+class Category(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=100)
     slug = models.SlugField(unique=True)
     parent = models.ForeignKey(
@@ -24,7 +26,7 @@ class Category(models.Model):
         return self.name
 
 
-class Product(models.Model):
+class Product(MarkdownModelMixin, models.Model):
     sku = models.CharField(max_length=32, primary_key=True)
     name = models.CharField(max_length=200)
     category = models.ForeignKey(Category, models.PROTECT, related_name="products")
@@ -50,7 +52,7 @@ class DigitalProduct(Product):
     size_mb = models.FloatField(default=0)
 
 
-class Review(models.Model):
+class Review(MarkdownModelMixin, models.Model):
     product = models.ForeignKey(Product, models.CASCADE, related_name="reviews")
     author_email = models.EmailField()
     rating = models.PositiveSmallIntegerField(choices=[(i, str(i)) for i in range(1, 6)])

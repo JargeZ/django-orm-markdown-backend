@@ -9,9 +9,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from django_markdown_backend.fields import MarkdownField, YAMLField
+from django_markdown_backend.models import MarkdownModelMixin
 
 
-class Author(models.Model):
+class Author(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=100, unique=True)
     email = models.EmailField(blank=True)
     birth_date = models.DateField(null=True, blank=True)
@@ -29,7 +30,7 @@ class Author(models.Model):
         return self.name
 
 
-class Tag(models.Model):
+class Tag(MarkdownModelMixin, models.Model):
     slug = models.SlugField(primary_key=True)
     title = models.CharField(max_length=50)
 
@@ -37,7 +38,7 @@ class Tag(models.Model):
         return self.slug
 
 
-class Article(models.Model):
+class Article(MarkdownModelMixin, models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"
@@ -67,7 +68,7 @@ class Article(models.Model):
         return self.title
 
 
-class Comment(models.Model):
+class Comment(MarkdownModelMixin, models.Model):
     article = models.ForeignKey(Article, models.CASCADE, related_name="comments")
     text = models.TextField()
     parent = models.ForeignKey(
@@ -76,12 +77,12 @@ class Comment(models.Model):
     likes = models.IntegerField(default=0)
 
 
-class Profile(models.Model):
+class Profile(MarkdownModelMixin, models.Model):
     author = models.OneToOneField(Author, models.CASCADE, primary_key=True)
     bio = models.TextField(blank=True)
 
 
-class Place(models.Model):
+class Place(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=50)
     address = models.CharField(max_length=80, blank=True)
 
@@ -90,7 +91,7 @@ class Restaurant(Place):
     serves_pizza = models.BooleanField(default=False)
 
 
-class Event(models.Model):
+class Event(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=50)
     when = models.DateTimeField()
     day = models.DateField(null=True, blank=True)
@@ -100,7 +101,7 @@ class Event(models.Model):
     notes = models.TextField(null=True, blank=True)
 
 
-class Stock(models.Model):
+class Stock(MarkdownModelMixin, models.Model):
     code = models.CharField(max_length=20)
     region = models.CharField(max_length=20)
     quantity = models.IntegerField(default=0)
@@ -117,7 +118,7 @@ class Stock(models.Model):
         ]
 
 
-class Note(models.Model):
+class Note(MarkdownModelMixin, models.Model):
     """A model with a body schema: the body needs one top-level section."""
 
     title = models.CharField(max_length=100)
@@ -130,7 +131,7 @@ class Note(models.Model):
     )
 
 
-class Record(models.Model):
+class Record(MarkdownModelMixin, models.Model):
     """Every kind of body section (FMT-011..FMT-016)."""
 
     name = models.CharField(max_length=50, blank=True)
@@ -150,7 +151,7 @@ class Record(models.Model):
 
 
 # Models of Django's aggregation tests (tests/aggregation/models.py), trimmed.
-class Publisher(models.Model):
+class Publisher(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=255)
     num_awards = models.IntegerField()
     duration = models.DurationField(blank=True, null=True)
@@ -159,7 +160,7 @@ class Publisher(models.Model):
         return self.name
 
 
-class Writer(models.Model):
+class Writer(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=100)
     age = models.IntegerField()
     friends = models.ManyToManyField("self", blank=True)
@@ -168,7 +169,7 @@ class Writer(models.Model):
         return self.name
 
 
-class Book(models.Model):
+class Book(MarkdownModelMixin, models.Model):
     isbn = models.CharField(max_length=9)
     name = models.CharField(max_length=255)
     pages = models.IntegerField()
@@ -183,7 +184,7 @@ class Book(models.Model):
         return self.name
 
 
-class Store(models.Model):
+class Store(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=255)
     books = models.ManyToManyField(Book, related_name="stores")
     original_opening = models.DateTimeField()
@@ -194,7 +195,7 @@ class Store(models.Model):
 
 
 # M2M with an explicit through model (Django's m2m_through tests).
-class Group(models.Model):
+class Group(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=128)
     members = models.ManyToManyField(Author, through="Membership", related_name="member_groups")
 
@@ -202,7 +203,7 @@ class Group(models.Model):
         ordering = ["name"]
 
 
-class Membership(models.Model):
+class Membership(MarkdownModelMixin, models.Model):
     author = models.ForeignKey(Author, models.CASCADE)
     group = models.ForeignKey(Group, models.CASCADE)
     joined = models.DateField(null=True, blank=True)
@@ -220,7 +221,7 @@ class ActiveAuthor(Author):
         ordering = ["-rating"]
 
 
-class Item(models.Model):
+class Item(MarkdownModelMixin, models.Model):
     """A model with a UUID primary key and a self-referential nullable FK (null_fk tests)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)

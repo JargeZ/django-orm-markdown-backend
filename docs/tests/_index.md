@@ -44,3 +44,4 @@
 | [`09-schemas.md`](09-schemas.md) | схемы iwe и валидация |
 | [`10-migrations.md`](10-migrations.md) | операции миграций, `flush` |
 | [`11-testing.md`](11-testing.md) | гейт `task test`, демо-проект |
+| [`12-routing.md`](12-routing.md) | пометка моделей, роутер, связи между базами, миграции, проверки |

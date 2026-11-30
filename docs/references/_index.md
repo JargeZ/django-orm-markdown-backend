@@ -37,6 +37,10 @@
   - [`orm-backends/django-compiler-internals.md`](orm-backends/django-compiler-internals.md) —
     точки встраивания не-SQL бэкенда в компилятор Django 6.1 (`pre_sql_setup`, форматы
     `execute_sql`, агрегация, подзапросы, транзакции) и сравнение с django-mock-queries.
+  - [`orm-backends/django-multi-db-routing.md`](orm-backends/django-multi-db-routing.md) —
+    роутеры баз данных Django (запасной вариант `instance._state.db`, `allow_relation`,
+    `allow_migrate` и исторические модели) и пометка моделей абстрактной моделью, как
+    `EmbeddedModel`/`MongoRouter`.
 - [`git-and-filesystem/_index.md`](git-and-filesystem/_index.md) — доступ к git-репозиторию
   (shallow-чекаут, commit+push, поиск, транспорт `ssh`/`https`/локальный путь) через dulwich и
   GitPython, и отдельно — [iwe](https://github.com/iwe-org/iwe) как кандидат в основной слой

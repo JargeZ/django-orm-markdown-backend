@@ -6,9 +6,10 @@ from django.db import models
 from django.utils import timezone
 
 from django_markdown_backend.fields import MarkdownField
+from django_markdown_backend.models import MarkdownModelMixin
 
 
-class Author(models.Model):
+class Author(MarkdownModelMixin, models.Model):
     name = models.CharField(max_length=100)
     email = models.EmailField(unique=True)
     joined = models.DateField(default=timezone.localdate)
@@ -22,7 +23,7 @@ class Author(models.Model):
         return self.name
 
 
-class Tag(models.Model):
+class Tag(MarkdownModelMixin, models.Model):
     slug = models.SlugField(primary_key=True)
     name = models.CharField(max_length=50)
 
@@ -33,7 +34,7 @@ class Tag(models.Model):
         return self.name
 
 
-class Post(models.Model):
+class Post(MarkdownModelMixin, models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"
@@ -56,7 +57,7 @@ class Post(models.Model):
         return self.title
 
 
-class Comment(models.Model):
+class Comment(MarkdownModelMixin, models.Model):
     post = models.ForeignKey(Post, models.CASCADE, related_name="comments")
     author_name = models.CharField(max_length=100)
     text = models.TextField()
