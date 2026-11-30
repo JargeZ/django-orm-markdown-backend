@@ -7,9 +7,10 @@ import uuid
 from django.db import models
 
 from django_markdown_backend.fields import MarkdownField
+from django_markdown_backend.models import MarkdownModelMixin
 
 
-class Page(models.Model):
+class Page(MarkdownModelMixin, models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=200, unique=True)
     parent = models.ForeignKey(
@@ -32,7 +33,7 @@ class Page(models.Model):
         return self.title
 
 
-class Prompt(models.Model):
+class Prompt(MarkdownModelMixin, models.Model):
     name = models.SlugField(primary_key=True)
     description = models.CharField(max_length=200, blank=True)
     template = MarkdownField()
@@ -47,7 +48,7 @@ class Prompt(models.Model):
         return self.name
 
 
-class FeatureFlag(models.Model):
+class FeatureFlag(MarkdownModelMixin, models.Model):
     key = models.SlugField(primary_key=True)
     enabled = models.BooleanField(default=False)
     rollout_percent = models.PositiveSmallIntegerField(default=100)

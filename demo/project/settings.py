@@ -72,7 +72,7 @@ DATABASES = {
         },
     },
 }
-DATABASE_ROUTERS = ["demo.project.routers.ContentRouter"]
+DATABASE_ROUTERS = ["django_markdown_backend.routers.MarkdownRouter"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True

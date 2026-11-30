@@ -14,20 +14,20 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.db import OperationalError, connections, transaction
-from django.test import override_settings
 from dulwich import porcelain
 from dulwich.repo import Repo
 
 import django_markdown_backend
+from django_markdown_backend.models import MarkdownModelMixin
 from tests import git_server as git_server_module
 from tests.backend.sessions import IWE, connect, slugs, write
 from tests.git_server import GitServer
-from tests.routers import MarkdownRouter
 from tests.testapp.models import Article, Author, Tag
 
 pytestmark = pytest.mark.git_server
@@ -256,11 +256,9 @@ def database(alias: str, url: str, cache: Path) -> Iterator[Any]:
         del connections.settings[alias]
 
 
-def routed_to(alias: str) -> MarkdownRouter:
-    """The test router with the content apps on ``alias``."""
-    router = MarkdownRouter()
-    router.alias = alias
-    return router
+def routed_to(alias: str) -> Any:
+    """Store the markdown models of the test project in ``alias`` (ROUTE-002)."""
+    return mock.patch.object(MarkdownModelMixin, "markdown_database", alias)
 
 
 @pytest.mark.parametrize("transport", ["https", "ssh"])
@@ -276,7 +274,7 @@ def test_django_database_over_the_network(
         django_db_blocker.unblock(),
         database("remote", url, tmp_path / "c1"),
         database("remote2", url, tmp_path / "c2"),
-        override_settings(DATABASE_ROUTERS=[routed_to("remote")]),
+        routed_to("remote"),
     ):
         call_command("migrate", "testapp", database="remote", verbosity=0)
         ann = Author.objects.create(name="Ann")
@@ -293,7 +291,7 @@ def test_django_database_over_the_network(
         assert f"[[testapp_author/{ann.pk}]]" in (document / f"{article.pk}.md").read_text()
 
         # Another process: the same settings, its own clone.
-        with override_settings(DATABASE_ROUTERS=[routed_to("remote2")]):
+        with routed_to("remote2"):
             articles = Article.objects.select_related("author")
             assert [(a.title, a.author.name) for a in articles] == [("Hello", "Ann B.")]
             Tag.objects.filter(slug="news").delete()

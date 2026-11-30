@@ -117,7 +117,9 @@
 - <a id="demo-001"></a>**DEMO-001.** `demo/` — Django-проект с несколькими приложениями и
   моделями разных видов: связи FK/M2M/O2O и на себя, наследование, pk-slug и UUID, JSON,
   Decimal, даты, `choices`, `MarkdownField` со схемой тела. Пользователи и админка — в SQLite
-  (`default`), контент — в markdown-бэкенде (алиас `content`) через роутер.
+  (`default`), контент — в markdown-бэкенде (алиас `content`): модели помечены
+  `MarkdownModelMixin` без алиаса, их направляет `MarkdownRouter`
+  ([ROUTE-001](12-routing.md#route-001), [ROUTE-005](12-routing.md#route-005)).
 - <a id="demo-002"></a>**DEMO-002.** `task run:demo` создаёт (если нет) локальный bare-репозиторий
   контента в `.demo/`, применяет миграции к обеим БД, наполняет демо-данными (идемпотентно),
   создаёт суперпользователя `admin`/`admin` и запускает `runserver`; админка редактирует

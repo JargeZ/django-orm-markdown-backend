@@ -9,7 +9,8 @@
 
 - <a id="arch-001"></a>**ARCH-001.** Бэкенд — пакет `django_markdown_backend`, подключается как
   `ENGINE = "django_markdown_backend"` в `DATABASES`. Он вспомогательный: обычно это отдельный
-  алиас рядом с основной БД, модели направляются в него роутером Django.
+  алиас рядом с основной БД, модели направляются в него роутером Django. Готовые пометка
+  моделей и роутер описаны в [ROUTE](12-routing.md).
 - <a id="arch-002"></a>**ARCH-002.** Слои (сверху вниз):
   1. ORM Django (`QuerySet`, `Query`, миграции) — без изменений;
   2. компиляторы (`compiler.py`) — мост между `Query` и движком;
@@ -71,7 +72,7 @@ DATABASES = {
         "OPTIONS": {"BRANCH": "main"},
     },
 }
-DATABASE_ROUTERS = ["myproject.routers.ContentRouter"]
+DATABASE_ROUTERS = ["django_markdown_backend.routers.MarkdownRouter"]
 ```
 
 ## Ссылки

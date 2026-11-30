@@ -255,6 +255,9 @@ cancellation-безопасность пула, сигналы `pre_delete`/`pos
 - [`django-compiler-internals.md`](django-compiler-internals.md) — что именно из
   `SQLCompiler` Django 6.1 переиспользует не-SQL бэкенд и какие форматы результатов ожидает
   ORM; сравнение с подходом django-mock-queries (lookup'ы в Python на уровне `QuerySet`).
+- [`django-multi-db-routing.md`](django-multi-db-routing.md) — как Django выбирает базу,
+  проверяет связи и фильтрует миграции при нескольких базах; почему пометка модели — абстрактная
+  модель, а роутер смотрит на текущий класс из реестра.
 - [`django-mongodb-backend.md`](django-mongodb-backend.md) — полный разбор устройства
   ORM-бэкенда MongoDB для Django (инфраструктура, структура пакета, частичная поддержка ORM
   через `DatabaseFeatures`, тесты, минимальная реализация, асинхронность, кеширование).
